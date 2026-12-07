@@ -114,12 +114,46 @@
     var activeFilters = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [] };
     var currentSort = { colIndex: null, direction: 'asc' };
     var currentFilterColIndex = null;
+    var filterMenuState = { unique: [], matched: [], selected: new Set() };
+    var FILTER_RENDER_LIMIT = 200;
+    var fastCollator = (typeof Intl !== 'undefined' && Intl.Collator) ? new Intl.Collator(undefined, { sensitivity: 'base' }) : null;
+
+    function compareStrings(a, b) {
+        if (a === b) return 0;
+        if (fastCollator) return fastCollator.compare(a, b);
+        return a < b ? -1 : 1;
+    }
 
     function getColValue(row, col) {
         if (col === 1) return U().formatBytes(row[col]);
         if (col === 2) return U().formatDate(row[col]);
         var v = row[col];
         return String(v === null || v === undefined || v === '' ? '(None)' : v);
+    }
+
+    function renderFilterOptions() {
+        var list = document.getElementById('grid-checkbox-list');
+        if (!list) return;
+        var matched = filterMenuState.matched;
+        var selected = filterMenuState.selected;
+        var limit = Math.min(matched.length, FILTER_RENDER_LIMIT);
+        var parts = [];
+        for (var i = 0; i < limit; i++) {
+            var val = matched[i];
+            var checked = selected.has(val) ? ' checked' : '';
+            parts.push(
+                '<label class="filter-checkbox-item">' +
+                '<input type="checkbox" data-opt-idx="' + i + '"' + checked + '>' +
+                '<span class="type-label" title="' + U().escapeAttr(val) + '">' + U().escapeHtml(val) + '</span></label>'
+            );
+        }
+        if (matched.length > FILTER_RENDER_LIMIT) {
+            parts.push(
+                '<div class="filter-more-note" style="padding:4px 6px;font-size:0.75rem;color:var(--text-secondary)">' +
+                'Showing ' + FILTER_RENDER_LIMIT + ' of ' + matched.length.toLocaleString() + ' items. Use search to narrow down.</div>'
+            );
+        }
+        list.innerHTML = parts.join('');
     }
 
     function toggleFilterMenu(btn, colIndex, colName) {
@@ -133,7 +167,7 @@
                 if (!menu.contains(e.target) && !(e.target.closest && e.target.closest('.filter-icon-btn'))) {
                     menu.classList.add('hidden');
                 }
-            });
+            }, true);
         }
         if (!menu.classList.contains('hidden') && currentFilterColIndex === colIndex) {
             menu.classList.add('hidden');
@@ -141,28 +175,29 @@
         }
         currentFilterColIndex = colIndex;
 
-        var base = originalGridData.slice();
+        var base = originalGridData;
         for (var c = 0; c < 6; c++) {
             if (c !== colIndex && activeFilters[c] && activeFilters[c].length) {
-                base = base.filter(function (row) { return activeFilters[c].indexOf(getColValue(row, c)) >= 0; });
+                var filterSet = new Set(activeFilters[c]);
+                base = base.filter(function (row) { return filterSet.has(getColValue(row, c)); });
             }
         }
-        var seen = {};
-        base.forEach(function (r) { seen[getColValue(r, colIndex)] = true; });
-        var unique = Object.keys(seen).sort(function (a, b) {
-            if (a === '(None)') return 1;
+        var seen = new Set();
+        for (var r = 0; r < base.length; r++) {
+            seen.add(getColValue(base[r], colIndex));
+        }
+        var unique = Array.from(seen);
+        unique.sort(function (a, b) {
+            if (a === '(None)') return b === '(None)' ? 0 : 1;
             if (b === '(None)') return -1;
-            return String(a).localeCompare(String(b));
+            if (unique.length > 5000) return a < b ? -1 : a > b ? 1 : 0;
+            return compareStrings(a, b);
         });
 
         var active = activeFilters[colIndex] || [];
         var allSelected = !active.length || active.length === unique.length;
-        var checkboxes = unique.map(function (val) {
-            var checked = (allSelected || active.indexOf(val) >= 0) ? 'checked' : '';
-            return '<label class="filter-checkbox-item">' +
-                '<input type="checkbox" value="' + U().escapeAttr(val) + '" ' + checked + '>' +
-                '<span class="type-label" title="' + U().escapeAttr(val) + '">' + U().escapeHtml(val) + '</span></label>';
-        }).join('');
+        var selected = allSelected ? new Set(unique) : new Set(active.filter(function (v) { return seen.has(v); }));
+        filterMenuState = { unique: unique, matched: unique, selected: selected };
 
         menu.innerHTML =
             '<div class="filter-actions">' +
@@ -173,10 +208,22 @@
             '<input type="text" id="grid-filter-search" class="search-input full-width search-input-field" placeholder="Search ' + U().escapeAttr(colName) + '..."></div>' +
             '<div class="filter-bulk-actions"><a href="#" class="select-all-btn">Select All</a> - ' +
             '<a href="#" class="clear-all-btn">Clear</a></div>' +
-            '<div class="filter-options-list" id="grid-checkbox-list">' + checkboxes + '</div>' +
+            '<div class="filter-options-list" id="grid-checkbox-list"></div>' +
             '<div class="filter-footer"><button class="text-btn outline cancel-btn">Cancel</button>' +
             '<button class="text-btn apply-btn">Apply</button></div>';
 
+        renderFilterOptions();
+
+        menu.querySelector('#grid-checkbox-list').addEventListener('change', function (e) {
+            if (e.target && e.target.type === 'checkbox') {
+                var idx = parseInt(e.target.getAttribute('data-opt-idx'), 10);
+                var val = filterMenuState.matched[idx];
+                if (val !== undefined) {
+                    if (e.target.checked) filterMenuState.selected.add(val);
+                    else filterMenuState.selected.delete(val);
+                }
+            }
+        });
         menu.querySelector('.sort-asc-btn').addEventListener('click', function () { sortGridByColumn(colIndex, 'asc'); });
         menu.querySelector('.sort-desc-btn').addEventListener('click', function () { sortGridByColumn(colIndex, 'desc'); });
         menu.querySelector('.search-input-field').addEventListener('input', function (e) { filterCheckboxes(e.target.value); });
@@ -186,8 +233,10 @@
         menu.querySelector('.apply-btn').addEventListener('click', function () { applyColumnFilter(); });
 
         var rect = btn.getBoundingClientRect();
+        var left = rect.left + window.scrollX - 200 + rect.width;
+        var maxLeft = Math.max(8, window.innerWidth - 252);
         menu.style.top = (rect.bottom + window.scrollY + 8) + 'px';
-        menu.style.left = (rect.left + window.scrollX - 200 + rect.width) + 'px';
+        menu.style.left = Math.max(8, Math.min(left, maxLeft)) + 'px';
         menu.classList.remove('hidden');
         setTimeout(function () {
             var s = document.getElementById('grid-filter-search');
@@ -196,20 +245,25 @@
     }
 
     function toggleAllCheckboxes(check) {
-        var list = document.getElementById('grid-checkbox-list');
-        if (list) list.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
-            if (cb.parentElement.style.display !== 'none') cb.checked = check;
-        });
+        var matched = filterMenuState.matched;
+        var selected = filterMenuState.selected;
+        for (var i = 0; i < matched.length; i++) {
+            if (check) selected.add(matched[i]);
+            else selected.delete(matched[i]);
+        }
+        renderFilterOptions();
     }
 
     function filterCheckboxes(query) {
-        var list = document.getElementById('grid-checkbox-list');
-        if (!list) return;
         var q = String(query || '').toLowerCase();
-        list.querySelectorAll('.filter-checkbox-item').forEach(function (label) {
-            var t = label.querySelector('.type-label').textContent.toLowerCase();
-            label.style.display = t.indexOf(q) >= 0 ? 'flex' : 'none';
-        });
+        if (!q) {
+            filterMenuState.matched = filterMenuState.unique;
+        } else {
+            filterMenuState.matched = filterMenuState.unique.filter(function (val) {
+                return val.toLowerCase().indexOf(q) >= 0;
+            });
+        }
+        renderFilterOptions();
     }
 
     function applyFiltersAndSort() {
@@ -217,12 +271,14 @@
         var data = originalGridData.slice();
         for (var c = 0; c < 6; c++) {
             if (activeFilters[c] && activeFilters[c].length) {
-                data = data.filter(function (row) { return activeFilters[c].indexOf(getColValue(row, c)) >= 0; });
+                var filterSet = new Set(activeFilters[c]);
+                data = data.filter(function (row) { return filterSet.has(getColValue(row, c)); });
             }
         }
         if (currentSort.colIndex !== null && currentSort.colIndex !== undefined) {
             (function () {
                 var col = currentSort.colIndex, dir = currentSort.direction;
+                var large = data.length > 5000;
                 data.sort(function (a, b) {
                     var va = a[col], vb = b[col];
                     if (col === 1 || col === 2) {
@@ -231,7 +287,8 @@
                     }
                     va = String(va === null || va === undefined ? '' : va);
                     vb = String(vb === null || vb === undefined ? '' : vb);
-                    return dir === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va);
+                    var cmp = large ? (va < vb ? -1 : va > vb ? 1 : 0) : compareStrings(va, vb);
+                    return dir === 'asc' ? cmp : -cmp;
                 });
             })();
         }
@@ -250,14 +307,9 @@
     function applyColumnFilter() {
         var menu = document.getElementById('grid-filter-menu');
         if (!menu || currentFilterColIndex === null) return;
-        var cbs = menu.querySelectorAll('input[type="checkbox"]');
-        var selected = Array.prototype.filter.call(cbs, function (cb) { return cb.checked; }).map(function (cb) { return cb.value; });
-        var decoded = selected.map(function (v) {
-            var t = document.createElement('textarea');
-            t.innerHTML = v;
-            return t.value;
-        });
-        activeFilters[currentFilterColIndex] = (decoded.length === cbs.length || !decoded.length) ? [] : decoded;
+        var selected = filterMenuState.selected;
+        var total = filterMenuState.unique.length;
+        activeFilters[currentFilterColIndex] = (selected.size === total || selected.size === 0) ? [] : Array.from(selected);
         menu.classList.add('hidden');
         applyFiltersAndSort();
     }
@@ -365,6 +417,7 @@
             wrapper.style.height = '100%';
             listEl.appendChild(wrapper);
 
+            // Grid.js 6.2 の <th> はクリック時に必ず stopPropagation() を呼ぶため、capture フェーズで捕捉する
             wrapper.addEventListener('click', function (e) {
                 var filterBtn = e.target.closest ? e.target.closest('.filter-icon-btn') : null;
                 if (filterBtn) {
@@ -375,7 +428,7 @@
                         filterBtn.getAttribute('data-col-name')
                     );
                 }
-            });
+            }, true);
 
             var headerHTML = function (name, idx) {
                 return '<div style="display:flex;align-items:center;justify-content:space-between;position:relative">' +
@@ -425,6 +478,8 @@
             gridInstance = null; originalGridData = []; currentGridData = [];
             activeFilters = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [] };
             currentSort = { colIndex: null, direction: 'asc' };
+            currentFilterColIndex = null;
+            filterMenuState = { unique: [], matched: [], selected: new Set() };
         }
     };
 })();
