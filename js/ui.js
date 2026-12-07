@@ -234,7 +234,7 @@
                     if (isCurrent()) Status.hide(500);
                 } catch (e) {
                     console.error(e);
-                    if (isCurrent()) Status.error('List render failed');
+                    if (isCurrent()) Status.error(e && e.message ? `List render failed: ${e.message}` : 'List render failed');
                 }
             }
         } else {
@@ -378,7 +378,7 @@
                         <button type="button" class="size-preset-btn ${currentPartSizeMB === 16 ? 'active' : ''}" data-mb="16">16 MB</button>
                         <button type="button" class="size-preset-btn ${currentPartSizeMB === 0 ? 'active' : ''}" data-mb="0">分割なし (一括)</button>
                         <div class="custom-size-wrapper">
-                            <input type="number" id="custom-part-mb-input" class="custom-mb-input" placeholder="カスタム" min="1" max="500" value="${[1,2,4,8,16,0].includes(currentPartSizeMB) ? '' : currentPartSizeMB}">
+                            <input type="number" id="custom-part-mb-input" class="custom-mb-input" placeholder="カスタム" min="1" max="500" value="${[1, 2, 4, 8, 16, 0].includes(currentPartSizeMB) ? '' : currentPartSizeMB}">
                             <span class="mb-unit">MB</span>
                         </div>
                     </div>
@@ -393,7 +393,7 @@
                         <button type="button" class="count-preset-btn ${currentMaxFiles === 2500 ? 'active' : ''}" data-count="2500">2500</button>
                         <button type="button" class="count-preset-btn ${currentMaxFiles === 0 ? 'active' : ''}" data-count="0">制限なし</button>
                         <div class="custom-size-wrapper">
-                            <input type="number" id="custom-count-input" class="custom-mb-input" placeholder="カスタム" min="1" max="100000" value="${[100,500,1000,2500,0].includes(currentMaxFiles) ? '' : currentMaxFiles}">
+                            <input type="number" id="custom-count-input" class="custom-mb-input" placeholder="カスタム" min="1" max="100000" value="${[100, 500, 1000, 2500, 0].includes(currentMaxFiles) ? '' : currentMaxFiles}">
                             <span class="mb-unit">件</span>
                         </div>
                     </div>
