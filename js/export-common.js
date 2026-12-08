@@ -40,8 +40,8 @@
     const CHUNK_RESERVED_BYTES = 8192;
     // 出力1ファイルあたりの推定語数上限（入力先のカウントとの一致は保証しない）
     const MAX_OUTPUT_WORDS = 500000;
-    // 割付時の単語数ターゲット（ヘッダ誤差分のマージンを確保）
-    const OUTPUT_WORD_TARGET = 450000;
+    // 割付時の単語数ターゲット（NotebookLM等のトークナイザ差異・ヘッダ誤差分のマージンを確保）
+    const OUTPUT_WORD_TARGET = 400000;
     // フロントマター+ヘッダ分の概算リザーブ（単語数）
     const OUTPUT_WORD_RESERVE = 20000;
     // 単一OKFブロックの単語数上限（ヘッダと同居させるための予算）
@@ -95,11 +95,12 @@
 
     // CJK 文字の範囲（ひらがな・カタカナ・漢字・ハングル・全角英数など）
     const CJK_RE = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯！-～]/g;
+    // 空白に加え、CSV・パス・コードの区切り記号でも単語を分割して数える（CSVの過小見積り防止）
+    const WORD_RE = /[^\s,/\\._\-:;()[\]{}|"'=<>+!?@#%^&*~`぀-ヿ㐀-䶿一-鿿豈-﫿가-힯！-～]+/g;
 
     /**
      * 単語数を数える。NotebookLM の 500,000 words 制限に対応するための推定値。
-     * 空白区切りトークン数 + CJK文字数（日本語は分かち書きしないため1字=1語として保守的に加算）。
-     * 英語コードでは空白トークン数が支配的、日本語ではCJK加算が支配的になる。
+     * 空白・記号区切りの単語数 + CJK文字数（日本語は分かち書きしないため1字=1語として保守的に加算）。
      * @returns {number}
      */
     function countWords(text) {
@@ -108,8 +109,8 @@
         let words = 0;
         CJK_RE.lastIndex = 0;
         while (CJK_RE.test(value)) words++;
-        const tokens = /\S+/g;
-        while (tokens.test(value)) words++;
+        WORD_RE.lastIndex = 0;
+        while (WORD_RE.test(value)) words++;
         return words;
     }
 

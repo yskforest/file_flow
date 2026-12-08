@@ -762,6 +762,28 @@
         assert.equal(totalRows, rows.length);
     });
 
+    test("llmExport — CSV shards respect maxBytes and delimiter-aware word count", async () => {
+        const t = FileFlow.llmExport._internals;
+        // 空白を含まないCSV行でも区切り記号で単語分割して数えること
+        assert.ok(t.countWords('bin/AdvSettingsPanel_res_de_ur64.dll,non-target,') >= 8);
+        const header = 'Path,Status,Reason';
+        const rows = [];
+        for (let i = 0; i < 500; i++) {
+            rows.push(`src/module_${i}/sub_dir/AdvSettingsPanel_res_de_ur64_${i}.cpp,exported,`);
+        }
+        const maxBytes = 4096;
+        const shards = t.shardCsvRows(header, rows, 'export_report.csv', maxBytes);
+        assert.ok(shards.length > 1, 'should shard by maxBytes');
+        let totalRows = 0;
+        for (const s of shards) {
+            assert.ok(s.blob.size <= maxBytes, `${s.filename} size ${s.blob.size} > ${maxBytes}`);
+            const text = await s.blob.text();
+            assert.ok(text.startsWith(header));
+            totalRows += text.trim().split('\n').length - 1;
+        }
+        assert.equal(totalRows, rows.length);
+    });
+
     test("llmExport — index shards stay under 500k words with unlimited bytes", async () => {
         const t = FileFlow.llmExport._internals;
         FileFlow.state.currentRootEntries = [];

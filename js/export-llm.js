@@ -268,7 +268,7 @@
             f.isExportTarget = f.status === 'exported';
         });
         fileItems = fileItems.filter(f => outcomes.get(f.relativePath)?.status === 'exported');
-        const reportCsvs = _shardCsvRows('Path,Status,Reason', allFilesInfo.map(f => [f.relativePath, f.status, f.reason].map(csvEscape).join(',')).concat((scanErrors || []).map(r => [r.path,r.status,r.reason].map(csvEscape).join(','))), 'export_report.csv');
+        const reportCsvs = _shardCsvRows('Path,Status,Reason', allFilesInfo.map(f => [f.relativePath, f.status, f.reason].map(csvEscape).join(',')).concat((scanErrors || []).map(r => [r.path,r.status,r.reason].map(csvEscape).join(','))), 'export_report.csv', maxPartSizeBytes);
 
         // Generate index file(s) — sharded when exceeding the part-size limit
         Status.show('Generating index...', true);
@@ -279,14 +279,14 @@
             maxIndexBytes: maxPartSizeBytes, generatedAt
         });
 
-        // Generate CSV files based on mode (all sharded to < 500k words)
-        const targetFilesCsvs = _shardTargetFilesCsv(fileItems, 'target_files_list.csv');
+        // Generate CSV files based on mode (all sharded to < 500k words and <= maxPartSizeBytes)
+        const targetFilesCsvs = _shardTargetFilesCsv(fileItems, 'target_files_list.csv', maxPartSizeBytes);
         let secondaryCsvs = null;
 
         if (mode === 'vcxproj') {
-            secondaryCsvs = _shardVcxprojCsv(targetProjects, 'vcxproj_list.csv');
+            secondaryCsvs = _shardVcxprojCsv(targetProjects, 'vcxproj_list.csv', maxPartSizeBytes);
         } else {
-            secondaryCsvs = _shardFolderStructureCsv(fileItems, 'folder_structure.csv');
+            secondaryCsvs = _shardFolderStructureCsv(fileItems, 'folder_structure.csv', maxPartSizeBytes);
         }
 
         Status.show(`Creating ZIP package with ${results.length} part(s), ${indexFiles.length} index file(s), and metadata CSVs...`, true);

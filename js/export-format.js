@@ -5,21 +5,28 @@
     const State = FileFlow.state;
     const Status = FileFlow.ui.Status;
     const { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage } = FileFlow.exportCommon;
-    function _shardCsvRows(headerLine, rowLines, baseName) {
+    function _shardCsvRows(headerLine, rowLines, baseName, maxBytes) {
+        const encoder = new TextEncoder();
+        const byteLimit = (maxBytes && maxBytes > 0) ? maxBytes : Infinity;
         const target = OUTPUT_WORD_TARGET;
         const headerWords = countWords(headerLine) + 1;
+        const headerBytes = encoder.encode(headerLine + '\n').length + 3; // +3 for UTF-8 BOM
         const shards = [];
         let cur = [];
         let curWords = headerWords;
+        let curBytes = headerBytes;
         for (const row of rowLines) {
             const rw = countWords(row) + 1;
-            if (cur.length > 0 && curWords + rw > target) {
+            const rb = encoder.encode(row + '\n').length;
+            if (cur.length > 0 && (curWords + rw > target || curBytes + rb > byteLimit)) {
                 shards.push(cur);
                 cur = [];
                 curWords = headerWords;
+                curBytes = headerBytes;
             }
             cur.push(row);
             curWords += rw;
+            curBytes += rb;
         }
         if (cur.length || shards.length === 0) shards.push(cur);
 
@@ -31,7 +38,8 @@
                 const prev = shards[shards.length - 2];
                 const combined = prev.concat(shards[shards.length - 1]);
                 const mergedText = headerLine + '\n' + combined.join('\n') + '\n';
-                if (countWords(mergedText) < MAX_OUTPUT_WORDS) {
+                if (countWords(mergedText) < MAX_OUTPUT_WORDS &&
+                    (byteLimit === Infinity || encoder.encode(mergedText).length + 3 <= byteLimit)) {
                     shards.splice(shards.length - 2, 2, combined);
                 } else if (combined.length > 2) {
                     // 単語数で均等に2分割する
@@ -47,13 +55,15 @@
             }
         }
 
-        // 実測検証。超過シャードは半分に再分割する。
+        // 実測検証。単語数またはバイト数上限を超過するシャードは半分に再分割する。
         let guard = 0;
         while (guard++ < 1000) {
             let victim = -1;
             const texts = shards.map(rows => headerLine + '\n' + (rows.length ? rows.join('\n') + '\n' : '\n'));
             for (let i = 0; i < texts.length; i++) {
-                if (countWords(texts[i]) >= MAX_OUTPUT_WORDS && shards[i].length > 1) { victim = i; break; }
+                const overWords = countWords(texts[i]) >= MAX_OUTPUT_WORDS;
+                const overBytes = byteLimit !== Infinity && encoder.encode(texts[i]).length + 3 > byteLimit;
+                if ((overWords || overBytes) && shards[i].length > 1) { victim = i; break; }
             }
             if (victim === -1) break;
             const rows = shards[victim];
@@ -136,19 +146,19 @@
         return { header: headers.join(','), rows };
     }
 
-    function _shardVcxprojCsv(projects, baseName = 'vcxproj_list.csv') {
+    function _shardVcxprojCsv(projects, baseName = 'vcxproj_list.csv', maxBytes = Infinity) {
         const { header, rows } = _buildVcxprojCsvRows(projects);
-        return _shardCsvRows(header, rows, baseName);
+        return _shardCsvRows(header, rows, baseName, maxBytes);
     }
 
-    function _shardFolderStructureCsv(fileItems, baseName = 'folder_structure.csv') {
+    function _shardFolderStructureCsv(fileItems, baseName = 'folder_structure.csv', maxBytes = Infinity) {
         const { header, rows } = _buildFolderStructureCsvRows(fileItems);
-        return _shardCsvRows(header, rows, baseName);
+        return _shardCsvRows(header, rows, baseName, maxBytes);
     }
 
-    function _shardTargetFilesCsv(fileItems, baseName = 'target_files_list.csv') {
+    function _shardTargetFilesCsv(fileItems, baseName = 'target_files_list.csv', maxBytes = Infinity) {
         const { header, rows } = _buildTargetFilesCsvRows(fileItems);
-        return _shardCsvRows(header, rows, baseName);
+        return _shardCsvRows(header, rows, baseName, maxBytes);
     }
 
     function _generateVcxprojCsv(projects) {
