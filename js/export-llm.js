@@ -1,10 +1,15 @@
 // FileFlow — scan, configuration, preview and export orchestration
 (function () {
     'use strict';
-    const { $, formatBytes, FS, downloadBlob, csvEscape, bomTextBlob, dirnameOf, readEntryFile, normalizeLookupPath, Glob } = FileFlow.utils;
+    const { formatBytes, FS, downloadBlob, csvEscape, readEntryFile, normalizeLookupPath, Glob } = FileFlow.utils;
     const State = FileFlow.state;
     const Status = FileFlow.ui.Status;
-    const { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage } = FileFlow.exportCommon;
+    const {
+        DEFAULT_CONFIG, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET,
+        _splitContent, countWords, _splitContentByWords, _splitContentDualWords,
+        createExcludeMatcher, assignParts, _buildSubtree,
+        VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage
+    } = FileFlow.exportCommon;
     const SourceConsolidator = FileFlow.SourceConsolidator;
     const { _shardCsvRows, _shardTargetFilesCsv, _shardFolderStructureCsv, _shardVcxprojCsv, _generateTargetFilesCsv, _generateFolderStructureCsv, _generateVcxprojCsv, _generateIndexMd } = FileFlow.exportFormat;
     // =====================================================================
@@ -165,15 +170,6 @@
     }
 
     /**
-     * Main export function for LLM agents.
-     * @param {object} options
-     * @param {Array<string>|null} options.selectedProjectNames
-     * @param {string} options.mode - 'vcxproj' | 'folder_structure'
-     * @param {string} options.ext - '.md' (OKF v0.2)
-     * @param {number} options.maxPartSizeBytes - bytes (0 or Infinity for unsplit)
-     * @param {number} options.maxFilesPerPart - files (0 or Infinity for unlimited)
-     */
-    /**
      * RAG対策: README系ドキュメントを先頭に固定したうえでモード別に整列する。
      * エントリーポイント候補がパート1の先頭に来ることで、LLMが概要から読み進められる。
      */
@@ -289,46 +285,25 @@
             secondaryCsvs = _shardFolderStructureCsv(fileItems, 'folder_structure.csv', maxPartSizeBytes);
         }
 
-        Status.show(`Creating ZIP package with ${results.length} part(s), ${indexFiles.length} index file(s), and metadata CSVs...`, true);
+        const allCsvs = [...reportCsvs, ...secondaryCsvs, ...targetFilesCsvs];
+        const allOutputs = [...indexFiles, ...results, ...allCsvs];
+        Status.show(`Creating ZIP package with ${results.length} part(s), ${indexFiles.length} index file(s), and ${allCsvs.length} CSV(s)...`, true);
 
         try {
             const zip = new JSZip();
-            for (const idx of indexFiles) {
-                zip.file(idx.filename, idx.blob);
-            }
-            for (const r of results) {
-                zip.file(r.filename, r.blob);
-            }
-            for (const c of reportCsvs.concat(secondaryCsvs)) {
-                zip.file(c.filename, c.blob);
-            }
-            for (const c of targetFilesCsvs) {
-                zip.file(c.filename, c.blob);
-            }
+            for (const f of allOutputs) zip.file(f.filename, f.blob);
 
             const zipBlob = await zip.generateAsync({ type: 'blob' });
             downloadBlob(zipBlob, `${rootName}_llm_export.zip`);
             const failed = report.filter(r => r.status === 'failed').length + (scanErrors || []).length;
-            Status.show(`Exported ZIP (${fileItems.length} files, ${failed} failed; see export_report.csv): ${indexFiles.length} index file(s) + ${results.length} part(s) + ${secondaryCsvs.length + targetFilesCsvs.length} CSVs (${formatBytes(zipBlob.size)})`);
+            Status.show(`Exported ZIP (${fileItems.length} files, ${failed} failed; see export_report.csv): ${indexFiles.length} index file(s) + ${results.length} part(s) + ${allCsvs.length} CSV(s) (${formatBytes(zipBlob.size)})`);
         } catch (e) {
             console.warn('ZIP creation failed, downloading files individually:', e);
-            for (const idx of indexFiles) {
-                downloadBlob(idx.blob, idx.filename);
+            for (const f of allOutputs) {
+                downloadBlob(f.blob, f.filename);
                 await new Promise(res => setTimeout(res, 300));
             }
-            for (const r of results) {
-                downloadBlob(r.blob, r.filename);
-                await new Promise(res => setTimeout(res, 300));
-            }
-            for (const c of reportCsvs.concat(secondaryCsvs)) {
-                downloadBlob(c.blob, c.filename);
-                await new Promise(res => setTimeout(res, 300));
-            }
-            for (const c of targetFilesCsvs) {
-                downloadBlob(c.blob, c.filename);
-                await new Promise(res => setTimeout(res, 300));
-            }
-            Status.show(`Exported ${results.length + indexFiles.length + secondaryCsvs.length + targetFilesCsvs.length} files individually`);
+            Status.show(`Exported ${allOutputs.length} files individually`);
         }
     }
 

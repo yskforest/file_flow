@@ -52,11 +52,11 @@ window.FileFlow = {
 | **utils.js** | `getElementById`、表示フォーマット、XSS対策（`escapeHtml/escapeAttr`）、Icons、Blobダウンロード |
 | **core.js** | パス対応Glob（`**`/`*`/`?`、basename＋relPath判定）、反復スタックFS走査（中断可）、文字コード・改行コード検出、`collectFiles/buildRelPath`、モデル駆動ZIP、CSV/Blob/パス共有helper |
 | **actions.js** | Strategy パターン。`BaseAction`（`shouldApply`、`execute(entry)` 純粋）を継承し `ActionManager.register()` で登録する。`md/txt/detect` の識別子変換は `resolveActionId` に一元化 |
-| **views.js** | 描画専念。TreeView（遅延展開）/ ListView（Grid.js管理、カラムフィルタ・ソート、CSV生成）、表示escape徹底 |
-| **ui.js** | Status（トークン制でレース解消）、Modal（ESC対応）、Render統括＋`applyActionResult` でDOM反映、単一走査の統計、LLMプレビュー（escape済み） |
-| **export-common.js** | 共通制限・文字／単語分割・XML解析 |
+| **views.js** | 描画専念。TreeView（遅延展開）/ ListView（Grid.js管理、captureフェーズでのカラムフィルタ捕捉・200件上限描画＋Set高速照合、CSV生成）、表示escape徹底 |
+| **ui.js** | Status（トークン制でレース解消）、Modal（ESC対応）、Render統括＋`applyActionResult` でDOM反映、単一走査の統計、LLMプレビュー（escape済み・`_buildSubtree`共有） |
+| **export-common.js** | 共通制限・区切り記号対応の語数推定・文字／単語分割・ASCIIサブツリー生成・XML解析 |
 | **export-consolidator.js** | ファイルを逐次読み込み、断片をBlob保持。BOMを含む完成出力のバイト数・単語数・ファイル件数を検証。失敗・除外を返す |
-| **export-format.js** | 処理結果に基づく索引・CSV生成。索引はBOM込みサイズも検証 |
+| **export-format.js** | 処理結果に基づく索引・CSV生成。索引・CSVともにBOM込みサイズと推定語数の両上限を検証・分割（共通末尾リバランス） |
 | **export-llm.js** | スキャン・設定検証・プレビュー・ZIP統括（旧 `notebookLM` は互換エイリアス） |
 | **app.js** | アイコン注入、設定読み書き、全DOMイベントバインド |
 

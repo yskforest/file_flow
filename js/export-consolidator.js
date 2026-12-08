@@ -1,10 +1,13 @@
 // FileFlow — source packing and final limit validation
 (function () {
     'use strict';
-    const { $, formatBytes, FS, downloadBlob, csvEscape, bomTextBlob, dirnameOf, readEntryFile, normalizeLookupPath, Glob } = FileFlow.utils;
+    const { formatBytes, bomTextBlob, dirnameOf, readEntryFile } = FileFlow.utils;
     const State = FileFlow.state;
-    const Status = FileFlow.ui.Status;
-    const { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage } = FileFlow.exportCommon;
+    const {
+        yamlFrontmatter, generatedMetadata, markdownLink,
+        PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET,
+        countWords, _splitContentDualWords, _buildSubtree, _getExtension, _detectEntryPoints, _detectLanguage
+    } = FileFlow.exportCommon;
     const SourceConsolidator = {
 
         // Only one source file and one rendered part are held as strings at a time.
@@ -264,30 +267,22 @@
         },
 
         _decodeToUtf8(uint8) {
-            if (uint8.length >= 2 && uint8[0] === 0xFF && uint8[1] === 0xFE) return new TextDecoder('utf-16le', { fatal: true }).decode(uint8);
-            if (uint8.length >= 2 && uint8[0] === 0xFE && uint8[1] === 0xFF) return new TextDecoder('utf-16be', { fatal: true }).decode(uint8);
-            try {
-                const text = new TextDecoder('utf-8', { fatal: true }).decode(uint8);
-                return text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
-            } catch { /* not UTF-8 */ }
-
-            try {
-                return new TextDecoder('shift_jis', { fatal: true }).decode(uint8);
-            } catch { /* not Shift_JIS */ }
-
-            try {
-                return new TextDecoder('euc-jp', { fatal: true }).decode(uint8);
-            } catch { /* not EUC-JP */ }
-
             if (uint8.length >= 2) {
                 if (uint8[0] === 0xFF && uint8[1] === 0xFE) {
-                    try { return new TextDecoder('utf-16le').decode(uint8); } catch { }
+                    try { return new TextDecoder('utf-16le', { fatal: true }).decode(uint8); } catch { /* fallback */ }
+                    try { return new TextDecoder('utf-16le').decode(uint8); } catch { /* fallback */ }
                 }
                 if (uint8[0] === 0xFE && uint8[1] === 0xFF) {
-                    try { return new TextDecoder('utf-16be').decode(uint8); } catch { }
+                    try { return new TextDecoder('utf-16be', { fatal: true }).decode(uint8); } catch { /* fallback */ }
+                    try { return new TextDecoder('utf-16be').decode(uint8); } catch { /* fallback */ }
                 }
             }
-
+            for (const encoding of ['utf-8', 'shift_jis', 'euc-jp']) {
+                try {
+                    const text = new TextDecoder(encoding, { fatal: true }).decode(uint8);
+                    return encoding === 'utf-8' && text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+                } catch { /* try next encoding */ }
+            }
             return new TextDecoder('utf-8', { fatal: false }).decode(uint8);
         }
     };

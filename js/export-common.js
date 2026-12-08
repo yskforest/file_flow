@@ -1,8 +1,6 @@
-// FileFlow — LLM OKF Export Module (vcsproj / folder-structure)
+// FileFlow — LLM OKF Export Common Helpers (limits / chunking / XML parser)
 (function () {
-    const { $, formatBytes, FS, downloadBlob, csvEscape, bomTextBlob, dirnameOf, readEntryFile, normalizeLookupPath, Glob } = FileFlow.utils;
-    const State = FileFlow.state;
-    const Status = FileFlow.ui.Status;
+    'use strict';
 
     // =====================================================================
     //  Default Configuration
@@ -318,12 +316,26 @@
     //  VcxprojParser — Parse .vcxproj and .vcxproj.filters XML
     // =====================================================================
 
+    const MSBUILD_NS = 'http://schemas.microsoft.com/developer/msbuild/2003';
+
+    function parseXml(xmlText) {
+        const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+        if (doc.querySelector('parsererror')) throw new Error('Invalid project XML');
+        return doc;
+    }
+
+    function selectXmlNodes(root, tag) {
+        return [...root.querySelectorAll(tag), ...root.getElementsByTagNameNS(MSBUILD_NS, tag)];
+    }
+
+    function firstXmlText(parent, tag) {
+        const el = parent.querySelector(tag) || parent.getElementsByTagNameNS(MSBUILD_NS, tag)[0];
+        return el ? el.textContent.trim() : '';
+    }
+
     const VcxprojParser = {
         parseProject(xmlText, projPath) {
-            const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
-            if (doc.querySelector('parsererror')) throw new Error('Invalid project XML');
-            const ns = 'http://schemas.microsoft.com/developer/msbuild/2003';
-
+            const doc = parseXml(xmlText);
             const info = {
                 path: projPath,
                 name: projPath.split('/').pop().replace(/\.vcxproj$/i, ''),
@@ -337,56 +349,29 @@
                 filterMap: {}         // fullPath -> filter path
             };
 
-            // Extract configurations
-            const configNodes = doc.querySelectorAll('ProjectConfiguration');
-            if (configNodes.length === 0) {
-                const pgNodes = doc.getElementsByTagNameNS(ns, 'ProjectConfiguration');
-                for (const n of pgNodes) {
-                    info.configurations.push(n.getAttribute('Include') || n.textContent.trim());
-                }
-            } else {
-                configNodes.forEach(n => {
-                    info.configurations.push(n.getAttribute('Include') || n.textContent.trim());
-                });
+            const cfgSeen = new Set();
+            for (const n of selectXmlNodes(doc, 'ProjectConfiguration')) {
+                const cfg = n.getAttribute('Include') || n.textContent.trim();
+                if (cfg && !cfgSeen.has(cfg)) { cfgSeen.add(cfg); info.configurations.push(cfg); }
             }
 
-            const getText = (parent, tag) => {
-                let el = parent.querySelector(tag);
-                if (!el) el = parent.getElementsByTagNameNS(ns, tag)[0];
-                return el ? el.textContent.trim() : '';
+            const addSplit = (raw, placeholder, target) => {
+                if (!raw) return;
+                raw.split(';').forEach(d => {
+                    const t = d.trim();
+                    if (t && t !== placeholder && !target.includes(t)) target.push(t);
+                });
             };
-
-            const defGroups = [...doc.querySelectorAll('ItemDefinitionGroup'),
-                ...doc.getElementsByTagNameNS(ns, 'ItemDefinitionGroup')];
-            for (const g of defGroups) {
-                const defs = getText(g, 'PreprocessorDefinitions');
-                if (defs) {
-                    defs.split(';').forEach(d => {
-                        const t = d.trim();
-                        if (t && t !== '%(PreprocessorDefinitions)' && !info.defines.includes(t))
-                            info.defines.push(t);
-                    });
-                }
-                const incDirs = getText(g, 'AdditionalIncludeDirectories');
-                if (incDirs) {
-                    incDirs.split(';').forEach(d => {
-                        const t = d.trim();
-                        if (t && t !== '%(AdditionalIncludeDirectories)' && !info.includeDirs.includes(t))
-                            info.includeDirs.push(t);
-                    });
-                }
+            for (const g of selectXmlNodes(doc, 'ItemDefinitionGroup')) {
+                addSplit(firstXmlText(g, 'PreprocessorDefinitions'), '%(PreprocessorDefinitions)', info.defines);
+                addSplit(firstXmlText(g, 'AdditionalIncludeDirectories'), '%(AdditionalIncludeDirectories)', info.includeDirs);
             }
 
             const collectItems = (tag, arr) => {
-                const nodes = [...doc.querySelectorAll(tag),
-                    ...doc.getElementsByTagNameNS(ns, tag)];
                 const seen = new Set();
-                for (const n of nodes) {
+                for (const n of selectXmlNodes(doc, tag)) {
                     const inc = n.getAttribute('Include');
-                    if (inc && !seen.has(inc)) {
-                        seen.add(inc);
-                        arr.push(inc.replace(/\\/g, '/'));
-                    }
+                    if (inc && !seen.has(inc)) { seen.add(inc); arr.push(inc.replace(/\\/g, '/')); }
                 }
             };
             collectItems('ClCompile', info.sourceFiles);
@@ -398,26 +383,14 @@
         },
 
         parseFilters(xmlText) {
-            const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
-            if (doc.querySelector('parsererror')) throw new Error('Invalid project XML');
-            const ns = 'http://schemas.microsoft.com/developer/msbuild/2003';
+            const doc = parseXml(xmlText);
             const map = {};
-            const tags = ['ClCompile', 'ClInclude', 'ResourceCompile', 'None'];
-            for (const tag of tags) {
-                const nodes = [...doc.querySelectorAll(tag),
-                    ...doc.getElementsByTagNameNS(ns, tag)];
-                for (const n of nodes) {
+            for (const tag of ['ClCompile', 'ClInclude', 'ResourceCompile', 'None']) {
+                for (const n of selectXmlNodes(doc, tag)) {
                     const inc = n.getAttribute('Include');
                     if (!inc) continue;
-                    const path = inc.replace(/\\/g, '/');
-                    let filterEl = n.querySelector('Filter');
-                    if (!filterEl) {
-                        const children = n.getElementsByTagNameNS(ns, 'Filter');
-                        if (children.length) filterEl = children[0];
-                    }
-                    if (filterEl) {
-                        map[path] = filterEl.textContent.trim().replace(/\\/g, '/');
-                    }
+                    const filter = firstXmlText(n, 'Filter');
+                    if (filter) map[inc.replace(/\\/g, '/')] = filter.replace(/\\/g, '/');
                 }
             }
             return map;

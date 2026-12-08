@@ -1,7 +1,6 @@
 // FileFlow — UI Layer
 (function () {
-    const { $, formatBytes, formatDate, Icons, Glob, FS, Detect, downloadBlob } = FileFlow.utils;
-    const { escapeHtml, escapeAttr } = FileFlow.utils;
+    const { $, formatBytes, Icons, Glob, FS, escapeHtml, escapeAttr } = FileFlow.utils;
     const State = FileFlow.state;
 
     // =====================
@@ -451,7 +450,7 @@
                 const partSizeBytes = currentPartSizeMB > 0 ? currentPartSizeMB * 1024 * 1024 : Infinity;
                 const estBytes = totalSizeBytes + fileItems.length * 512;
                 const estBySize = partSizeBytes === Infinity ? 1 : Math.max(1, Math.ceil(estBytes / partSizeBytes));
-                const wordTarget = (FileFlow.llmExport && FileFlow.llmExport.OUTPUT_WORD_TARGET) || 450000;
+                const wordTarget = (FileFlow.llmExport && FileFlow.llmExport.OUTPUT_WORD_TARGET) || 400000;
                 const estWords = Math.ceil(totalSizeBytes / 5) + fileItems.length * 100;
                 const estByWords = Math.max(1, Math.ceil(estWords / wordTarget));
                 const estByCount = currentMaxFiles > 0 ? Math.max(1, Math.ceil(fileItems.length / currentMaxFiles)) : 1;
@@ -569,55 +568,32 @@
                 });
             });
 
-            // Size presets
-            modal.querySelectorAll('.size-preset-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    modal.querySelectorAll('.size-preset-btn').forEach(b => b.classList.remove('active'));
-                    btn.classList.add('active');
-                    currentPartSizeMB = parseFloat(btn.getAttribute('data-mb'));
-                    const customInput = modal.querySelector('#custom-part-mb-input');
-                    if (customInput) customInput.value = '';
-                    updatePreview();
-                });
-            });
-
-            // Custom MB input
-            const customInput = modal.querySelector('#custom-part-mb-input');
-            if (customInput) {
-                customInput.addEventListener('input', () => {
-                    const val = parseFloat(customInput.value);
-                    if (!isNaN(val) && val > 0) {
-                        modal.querySelectorAll('.size-preset-btn').forEach(b => b.classList.remove('active'));
-                        currentPartSizeMB = val;
+            // Preset buttons + custom number input の共通バインド
+            const bindPresetGroup = (btnSelector, attr, inputSelector, parse, onChange) => {
+                const btns = modal.querySelectorAll(btnSelector);
+                const input = modal.querySelector(inputSelector);
+                btns.forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        btns.forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        if (input) input.value = '';
+                        onChange(parse(btn.getAttribute(attr)));
                         updatePreview();
-                    }
+                    });
                 });
-            }
-
-            // Count presets
-            modal.querySelectorAll('.count-preset-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    modal.querySelectorAll('.count-preset-btn').forEach(b => b.classList.remove('active'));
-                    btn.classList.add('active');
-                    currentMaxFiles = parseInt(btn.getAttribute('data-count'), 10);
-                    const customCount = modal.querySelector('#custom-count-input');
-                    if (customCount) customCount.value = '';
-                    updatePreview();
-                });
-            });
-
-            // Custom count input
-            const customCount = modal.querySelector('#custom-count-input');
-            if (customCount) {
-                customCount.addEventListener('input', () => {
-                    const val = parseInt(customCount.value, 10);
-                    if (!isNaN(val) && val > 0) {
-                        modal.querySelectorAll('.count-preset-btn').forEach(b => b.classList.remove('active'));
-                        currentMaxFiles = val;
-                        updatePreview();
-                    }
-                });
-            }
+                if (input) {
+                    input.addEventListener('input', () => {
+                        const val = parse(input.value);
+                        if (!isNaN(val) && val > 0) {
+                            btns.forEach(b => b.classList.remove('active'));
+                            onChange(val);
+                            updatePreview();
+                        }
+                    });
+                }
+            };
+            bindPresetGroup('.size-preset-btn', 'data-mb', '#custom-part-mb-input', parseFloat, v => { currentPartSizeMB = v; });
+            bindPresetGroup('.count-preset-btn', 'data-count', '#custom-count-input', v => parseInt(v, 10), v => { currentMaxFiles = v; });
 
             // Execute export button
             modal.querySelector('#vcxproj-execute-btn').addEventListener('click', async () => {
@@ -644,45 +620,10 @@
     };
 
     function _buildTreeSnippet(fileItems) {
-        const root = {};
-        for (const item of fileItems.slice(0, 80)) { // limit preview
-            const parts = item.relativePath.split('/');
-            let curr = root;
-            for (let i = 0; i < parts.length; i++) {
-                const part = parts[i];
-                const isFile = (i === parts.length - 1);
-                if (!curr[part]) {
-                    curr[part] = isFile ? null : {};
-                }
-                if (!isFile) curr = curr[part];
-            }
-        }
-
-        const lines = [];
-        function formatTree(node, prefix = '', depth = 1) {
-            if (depth > 3) {
-                lines.push(prefix + '└── ...');
-                return;
-            }
-            const keys = Object.keys(node).sort((a, b) => {
-                const aIsDir = node[a] !== null;
-                const bIsDir = node[b] !== null;
-                if (aIsDir !== bIsDir) return aIsDir ? -1 : 1;
-                return a.localeCompare(b);
-            });
-            for (let i = 0; i < keys.length; i++) {
-                const key = keys[i];
-                const isLast = (i === keys.length - 1);
-                const isDir = node[key] !== null;
-                lines.push(prefix + (isLast ? '└── ' : '├── ') + key + (isDir ? '/' : ''));
-                if (isDir) {
-                    formatTree(node[key], prefix + (isLast ? '    ' : '│   '), depth + 1);
-                }
-            }
-        }
-        formatTree(root, '', 1);
-        if (fileItems.length > 80) lines.push('└── ... (total ' + fileItems.length + ' files)');
-        return lines.join('\n');
+        const paths = fileItems.slice(0, 80).map(item => item.relativePath);
+        const tree = FileFlow.exportCommon._buildSubtree(paths, 3, 200);
+        const suffix = fileItems.length > 80 ? `\n└── ... (total ${fileItems.length} files)` : '';
+        return escapeHtml(tree + suffix);
     }
 
     // =====================

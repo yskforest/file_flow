@@ -45,4 +45,4 @@
 
 ## 4. 一覧表示とエクスポート本文の違い
 
-- 一覧表示・Detect Infoバッジ用の判定（`Detect`、先頭4KBヒューリスティクス）と、LLMエクスポート本文のデコード（UTF-8 strict → Shift_JIS → EUC-JP → UTF-16LE/BE → UTF-8 non-strict の順で試行）は別系統であり、結果が異なる場合がある。
+- 一覧表示・Detect Infoバッジ用の判定（`Detect`、先頭4KBヒューリスティクス）と、LLMエクスポート本文のデコード（UTF-16 BOM優先 → UTF-8 strict → Shift_JIS → EUC-JP → UTF-8 non-strict の順で試行）は別系統であり、結果が異なる場合がある。

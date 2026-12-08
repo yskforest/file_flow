@@ -57,9 +57,7 @@
         async execute(itemDivOrEntry, maybeEntry) {
             var entry = normalizeExecuteArgs(itemDivOrEntry, maybeEntry);
             if (!entry || entry.isDirectory) return { applied: false, reason: 'directory' };
-            var file = await new Promise(function (res, rej) {
-                try { entry.file(res, rej); } catch (e) { rej(e); }
-            });
+            var file = await window.FileFlow.utils.readEntryFile(entry);
             var info = await window.FileFlow.utils.Detect.detectFileInfo(file);
             var key = entry.fullPath || entry.name;
             State.updateMeta(key, { detectionInfo: { encoding: info.encoding, eol: info.eol } });

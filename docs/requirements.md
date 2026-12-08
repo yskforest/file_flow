@@ -16,7 +16,7 @@
 - **外部ライブラリ**:
   - JSZip (v3.10.1) をローカル配置（`lib/jszip.min.js` を `setup.sh` で取得）
   - Grid.js (v6.2.0) をローカル配置。JSZipと共に固定URL・SHA-256検証で取得し、セットアップ後の通信は不要
-- **ファイル構成**: `index.html` / `style.css` / `js/state.js` / `js/utils.js` / `js/core.js` / `js/actions.js` / `js/views.js` / `js/ui.js` / `js/export-common.js` / `js/export-consolidator.js` / `js/export-format.js` / `js/export-llm.js` / `js/app.js` / `lib/jszip.min.js`（設計は [design.md](design.md)）
+- **ファイル構成**: `index.html` / `style.css` / `js/state.js` / `js/utils.js` / `js/core.js` / `js/actions.js` / `js/views.js` / `js/ui.js` / `js/export-common.js` / `js/export-consolidator.js` / `js/export-format.js` / `js/export-llm.js` / `js/app.js` / `lib/{jszip.min.js,gridjs.umd.js,gridjs-mermaid.min.css}`（設計は [design.md](design.md)）
 - **フォーマット規約**:
   - 設定は `localStorage` に JSON 文字列として永続化する。設定ファイルやモックデータを使う拡張では json ではなく yml を使うこと。
 
@@ -29,7 +29,7 @@
 ### 2.2 ビューモード切り替え
 
 - **ツリービュー**: 階層構造をそのまま可視化。フォルダはクリック時に初めて子を読み込む遅延読み込みのため、巨大フォルダでも初期表示が高速。
-- **リストビュー**: 全ファイルをフラットテーブル（Grid.js）で表示。Name / Size / Date / Type / Encode / EOL の6カラム。各カラムにフィルタ・ソート用のポップオーバーを搭載する。
+- **リストビュー**: 全ファイルをフラットテーブル（Grid.js）で表示。Name / Size / Date / Type / Encode / EOL の6カラム。各カラムにフィルタ・ソート用のポップオーバーを搭載する（10万件超でも描画上限200件＋インクリメンタル検索で応答性を維持）。
 
 ### 2.3 Glob パターンフィルタリング
 
@@ -86,7 +86,7 @@ Include（`!` なし）と Exclude（`!` 付き）を組み合わせ可能で、
 - **範囲**: ツールバーのGlobフィルタ・対象拡張子・除外パターン（生成物ノイズ除去）が反映される。`README.*` は先頭に配置される。
 - **分割**: パート容量上限・件数上限・推定50万語未満の制限で分割する。完成出力のBOM込み容量も検証し、超過時は再分割する。ヘッダーや単一索引行が収まらない上限は明示的なエラーとする。パート上限超の単一ファイルは行単位チャンクに分割し、継続見出し（`(split k/n)`）付きで出力する。
 - **構造保持**: 各パートにファイル目次＋ディレクトリサブツリーを同梱する。各ブロックはパス付き見出し・末尾フッターを持ち、本文内のフェンス記号では構造が壊れない。OKF v0.2のルート `index.md` はリンク付き目次とし、全体概要・索引は `codebase.md`（明細が肥大した場合は `index_files_*` に分割）に集約する。Markdownの概念文書には `type` と生成・入力元情報を付ける。
-- **メタデータCSV**: `vcxproj_list.csv`（または `folder_structure.csv`）と `target_files_list.csv` を同梱する。さらに `export_report.csv` に成功・除外・失敗と理由を記録し、索引・対象CSVを実際の出力結果に合わせる。
+- **メタデータCSV**: `vcxproj_list.csv`（または `folder_structure.csv`）と `target_files_list.csv` を同梱する。さらに `export_report.csv` に成功・除外・失敗と理由を記録し、索引・対象CSVを実際の出力結果に合わせる。全CSVはパート容量上限と推定50万語未満の両方で自動分割する。
 - **文字コード変換**: Shift_JIS、EUC-JP等の非UTF-8ファイルを可能な限りUTF-8に変換する。
 
 出力フォーマットの詳細は [detailed/export-format.md](detailed/export-format.md)、出力の解釈方法は [detailed/ai-format-guide.md](detailed/ai-format-guide.md)、処理フローの詳細は [detailed/export-pipeline.md](detailed/export-pipeline.md) を参照。

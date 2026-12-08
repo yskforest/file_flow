@@ -19,7 +19,7 @@ sh setup.sh            # 初回のみ: JSZip / Grid.js を固定バージョン�
 3. **フィルタリング** — ツールバーの入力欄に Glob パターン（例: `*.js`、`!*.log`、`src/**/*.py`）を入力して絞り込みます。
 4. **アクション適用** — ヘッダーのモードバッジで処理（Add `.md` / `.txt`、Detect Info）を選び、ファイルクリックで個別適用、`Apply Action` で一括適用します。
 5. **エクスポート** — `Download ZIP` / `Download CSV` で出力します。
-6. **LLM向け統合** — `Export for LLM` でソースコードをOKF準拠の統合テキスト＋index＋CSVのZIPとして出力します（容量・件数の二重制限で自動分割）。
+6. **LLM向け統合** — `Export for LLM` でソースコードをOKF準拠の統合テキスト＋index＋CSVのZIPとして出力します（容量・件数・推定語数の三重制限で自動分割。CSV・索引も容量と語数の両上限で分割）。
 
 初回セットアップ後は外部CDNへの接続なしで動作します。ZIPの出力名が重複する場合は生成を中止し、衝突パスを表示します。読み取り失敗・サイズ除外は出力レポートに記録します（通常ZIP: `_fileflow_export_report.csv`、LLM ZIP: `export_report.csv`）。
 
@@ -82,12 +82,12 @@ docker run --rm --init --network none fileflow-test node --expose-gc test/memory
 
 | 文書 | 内容 |
 |---|---|
-| [docs/requirements.md](docs/requirements.md) | 要求仕様書（この二文書で全体像が完結） |
-| [docs/design.md](docs/design.md) | 設計書（この二文書で全体像が完結） |
-| [docs/detailed/](docs/detailed/) | 個別詳細（出力仕様・解釈・検出・パイプライン） |
+| [docs/requirements.md](docs/requirements.md) | 要求仕様書（設計書とあわせて全体像が完結） |
+| [docs/design.md](docs/design.md) | 設計書（アーキテクチャ・責務・非同期保証） |
+| [docs/detailed/](docs/detailed/) | 個別詳細（出力仕様・LLM入力ガイド・検出・パイプライン） |
+| [docs/validation.md](docs/validation.md) | 検証結果・メモリ測定・実装上の境界 |
+| [docs/llm-export-improvements.md](docs/llm-export-improvements.md) | LLMエクスポート改善計画 |
 
 ## ライセンス
 
 特記なし。
-
-LLM入力向けの設定見直し案と改善計画: [LLM export改善計画](docs/llm-export-improvements.md)。

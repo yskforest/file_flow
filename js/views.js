@@ -299,7 +299,7 @@
                 var isActive = !!(activeFilters[c] && activeFilters[c].length);
                 btn.classList.toggle('active', isActive);
                 btn.style.color = isActive ? 'var(--accent-color)' : '';
-                btn.style.backgroundColor = isActive ? 'rgba(var(--accent-color-rgb), 0.1)' : '';
+                btn.style.backgroundColor = isActive ? 'rgba(56, 189, 248, 0.12)' : '';
             });
         }, 50);
     }
@@ -449,7 +449,6 @@
                 return Object.assign({}, col, { name: window.gridjs.html(headerHTML(col.name, idx)), sort: false });
             });
 
-            if (!window.gridjs) throw new Error('Grid.js is not loaded (CDN required)');
             gridInstance = new window.gridjs.Grid({
                 columns: cols,
                 data: gridData,

@@ -45,7 +45,7 @@ docker run --rm --init --network none fileflow-test node --expose-gc test/memory
 
 ## 実装上の境界
 
-- 本文と索引は最終サイズを検証する。CSVは推定50万語未満を検証し、パート容量設定は適用しない。
+- 本文・索引・CSVはいずれも最終サイズ（BOM込み）と推定50万語未満（区切り記号＋CJKベース、ターゲット40万語）を検証・再分割する。
 - ヘッダーや単一索引行を収められない容量はエラーにする。
 - 文字コードの自動推定には曖昧さが残る。UTF-16はBOMを優先する。
 - ブラウザ操作検証はChromiumで実施。Firefox/Safariの実操作検証は含まない。

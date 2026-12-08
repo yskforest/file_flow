@@ -1,10 +1,32 @@
 // FileFlow — index and metadata output
 (function () {
     'use strict';
-    const { $, formatBytes, FS, downloadBlob, csvEscape, bomTextBlob, dirnameOf, readEntryFile, normalizeLookupPath, Glob } = FileFlow.utils;
-    const State = FileFlow.state;
-    const Status = FileFlow.ui.Status;
-    const { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage } = FileFlow.exportCommon;
+    const { formatBytes, csvEscape, bomTextBlob, dirnameOf } = FileFlow.utils;
+    const {
+        yamlFrontmatter, generatedMetadata, markdownText, markdownLink,
+        MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, INDEX_SHARD_HEAD_EST_WORDS,
+        countWords, _buildIndexShardHead, _getExtension
+    } = FileFlow.exportCommon;
+
+    // 末尾シャードが極端に小さい場合は直前と均す（結合可能なら結合、不可なら語数で均等2分割）
+    function rebalanceTail(shards, wordTarget, canMerge) {
+        if (shards.length < 2) return;
+        const rowsWordsOf = (rows) => rows.reduce((s, r) => s + countWords(r) + 1, 0);
+        if (rowsWordsOf(shards[shards.length - 1]) >= wordTarget * 0.5) return;
+        const combined = shards[shards.length - 2].concat(shards[shards.length - 1]);
+        if (canMerge(combined, shards.length - 1)) {
+            shards.splice(shards.length - 2, 2, combined);
+        } else if (combined.length > 2) {
+            const total = rowsWordsOf(combined);
+            let acc = 0, mid = Math.ceil(combined.length / 2);
+            for (let i = 0; i < combined.length; i++) {
+                acc += countWords(combined[i]) + 1;
+                if (acc >= total / 2) { mid = i + 1; break; }
+            }
+            mid = Math.max(1, Math.min(combined.length - 1, mid));
+            shards.splice(shards.length - 2, 2, combined.slice(0, mid), combined.slice(mid));
+        }
+    }
     function _shardCsvRows(headerLine, rowLines, baseName, maxBytes) {
         const encoder = new TextEncoder();
         const byteLimit = (maxBytes && maxBytes > 0) ? maxBytes : Infinity;
@@ -30,30 +52,11 @@
         }
         if (cur.length || shards.length === 0) shards.push(cur);
 
-        // 末尾シャードが極端に小さい場合は直前と均す（結合or均等2分割）
-        if (shards.length >= 2) {
-            const wordsOf = (rows) => rows.reduce((s, r) => s + countWords(r) + 1, 0);
-            const lastWords = wordsOf(shards[shards.length - 1]);
-            if (lastWords < target * 0.5) {
-                const prev = shards[shards.length - 2];
-                const combined = prev.concat(shards[shards.length - 1]);
-                const mergedText = headerLine + '\n' + combined.join('\n') + '\n';
-                if (countWords(mergedText) < MAX_OUTPUT_WORDS &&
-                    (byteLimit === Infinity || encoder.encode(mergedText).length + 3 <= byteLimit)) {
-                    shards.splice(shards.length - 2, 2, combined);
-                } else if (combined.length > 2) {
-                    // 単語数で均等に2分割する
-                    const total = wordsOf(combined);
-                    let acc = 0, mid = Math.ceil(combined.length / 2);
-                    for (let i = 0; i < combined.length; i++) {
-                        acc += countWords(combined[i]) + 1;
-                        if (acc >= total / 2) { mid = i + 1; break; }
-                    }
-                    mid = Math.max(1, Math.min(combined.length - 1, mid));
-                    shards.splice(shards.length - 2, 2, combined.slice(0, mid), combined.slice(mid));
-                }
-            }
-        }
+        rebalanceTail(shards, target, (combined) => {
+            const mergedText = headerLine + '\n' + combined.join('\n') + '\n';
+            return countWords(mergedText) < MAX_OUTPUT_WORDS &&
+                (byteLimit === Infinity || encoder.encode(mergedText).length + 3 <= byteLimit);
+        });
 
         // 実測検証。単語数またはバイト数上限を超過するシャードは半分に再分割する。
         let guard = 0;
@@ -390,35 +393,17 @@
         }
         if (cur.length || shards.length === 0) shards.push(cur);
 
-        // 末尾シャードが極端に小さい場合は直前と均す（結合or均等2分割）
-        if (shards.length >= 2) {
-            const rowsWordsOf = (rows) => rows.reduce((s, r) => s + countWords(r) + 1, 0);
-            if (rowsWordsOf(shards[shards.length - 1]) < wordLimit * 0.5) {
-                const combined = shards[shards.length - 2].concat(shards[shards.length - 1]);
-                const trialLen = shards.length - 1;
-                let masterTrial = headText;
-                if (trialLen > 1) {
-                    masterTrial = headText.replace('| Export Parts |',
-                        `| Index Shard Files | ${trialLen} file(s) (\`codebase.md\` + \`index_files_*\`) |\n| Export Parts |`);
-                }
-                const mergedText = trialLen === 1
-                    ? masterTrial + tableHeadText + combined.join('\n') + '\n'
-                    : _buildIndexShardHead(rootName, trialLen, trialLen, generatedAt) + tableHeadText + combined.join('\n') + '\n';
-                if (countWords(mergedText) < MAX_OUTPUT_WORDS &&
-                    (byteLimit === Infinity || encoder.encode(mergedText).length <= byteLimit)) {
-                    shards.splice(shards.length - 2, 2, combined);
-                } else if (combined.length > 2) {
-                    const total = rowsWordsOf(combined);
-                    let acc = 0, mid = Math.ceil(combined.length / 2);
-                    for (let i = 0; i < combined.length; i++) {
-                        acc += countWords(combined[i]) + 1;
-                        if (acc >= total / 2) { mid = i + 1; break; }
-                    }
-                    mid = Math.max(1, Math.min(combined.length - 1, mid));
-                    shards.splice(shards.length - 2, 2, combined.slice(0, mid), combined.slice(mid));
-                }
-            }
-        }
+        rebalanceTail(shards, wordLimit, (combined, trialLen) => {
+            const masterTrial = trialLen > 1
+                ? headText.replace('| Export Parts |',
+                    `| Index Shard Files | ${trialLen} file(s) (\`codebase.md\` + \`index_files_*\`) |\n| Export Parts |`)
+                : headText;
+            const mergedText = trialLen === 1
+                ? masterTrial + tableHeadText + combined.join('\n') + '\n'
+                : _buildIndexShardHead(rootName, trialLen, trialLen, generatedAt) + tableHeadText + combined.join('\n') + '\n';
+            return countWords(mergedText) < MAX_OUTPUT_WORDS &&
+                (byteLimit === Infinity || encoder.encode(mergedText).length <= byteLimit);
+        });
 
         // 実測検証：各シャードの最終テキストが50万語未満になるまで半分に再分割する
         const buildShardTextForCheck = (rows, si, totalShards, masterHead) => {
