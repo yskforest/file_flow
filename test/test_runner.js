@@ -755,7 +755,8 @@
         let totalRows = 0;
         for (const s of shards) {
             const text = await s.blob.text();
-            assert.ok(t.countWords(text) < 500000, `${s.filename} has ${t.countWords(text)} words`);
+            assert.ok(t.countWords(text) < 200000, `${s.filename} has ${t.countWords(text)} words`);
+            assert.ok(s.blob.size <= 2 * 1024 * 1024, `${s.filename} size ${s.blob.size} > 2MiB`);
             assert.ok(text.startsWith(header));
             totalRows += text.trim().split('\n').length - 1;
         }

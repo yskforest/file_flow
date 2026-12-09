@@ -4,7 +4,7 @@
     const { formatBytes, csvEscape, bomTextBlob, dirnameOf } = FileFlow.utils;
     const {
         yamlFrontmatter, generatedMetadata, markdownText, markdownLink,
-        MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, INDEX_SHARD_HEAD_EST_WORDS,
+        MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, CSV_MAX_WORDS, CSV_WORD_TARGET, CSV_MAX_BYTES, INDEX_SHARD_HEAD_EST_WORDS,
         countWords, _buildIndexShardHead, _getExtension
     } = FileFlow.exportCommon;
 
@@ -29,8 +29,9 @@
     }
     function _shardCsvRows(headerLine, rowLines, baseName, maxBytes) {
         const encoder = new TextEncoder();
-        const byteLimit = (maxBytes && maxBytes > 0) ? maxBytes : Infinity;
-        const target = OUTPUT_WORD_TARGET;
+        const byteLimit = (maxBytes && maxBytes > 0) ? Math.min(maxBytes, CSV_MAX_BYTES) : CSV_MAX_BYTES;
+        const target = CSV_WORD_TARGET;
+        const maxWords = CSV_MAX_WORDS;
         const headerWords = countWords(headerLine) + 1;
         const headerBytes = encoder.encode(headerLine + '\n').length + 3; // +3 for UTF-8 BOM
         const shards = [];
@@ -54,8 +55,8 @@
 
         rebalanceTail(shards, target, (combined) => {
             const mergedText = headerLine + '\n' + combined.join('\n') + '\n';
-            return countWords(mergedText) < MAX_OUTPUT_WORDS &&
-                (byteLimit === Infinity || encoder.encode(mergedText).length + 3 <= byteLimit);
+            return countWords(mergedText) < maxWords &&
+                encoder.encode(mergedText).length + 3 <= byteLimit;
         });
 
         // 実測検証。単語数またはバイト数上限を超過するシャードは半分に再分割する。
@@ -64,8 +65,8 @@
             let victim = -1;
             const texts = shards.map(rows => headerLine + '\n' + (rows.length ? rows.join('\n') + '\n' : '\n'));
             for (let i = 0; i < texts.length; i++) {
-                const overWords = countWords(texts[i]) >= MAX_OUTPUT_WORDS;
-                const overBytes = byteLimit !== Infinity && encoder.encode(texts[i]).length + 3 > byteLimit;
+                const overWords = countWords(texts[i]) >= maxWords;
+                const overBytes = encoder.encode(texts[i]).length + 3 > byteLimit;
                 if ((overWords || overBytes) && shards[i].length > 1) { victim = i; break; }
             }
             if (victim === -1) break;

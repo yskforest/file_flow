@@ -40,6 +40,10 @@
     const MAX_OUTPUT_WORDS = 500000;
     // 割付時の単語数ターゲット（NotebookLM等のトークナイザ差異・ヘッダ誤差分のマージンを確保）
     const OUTPUT_WORD_TARGET = 400000;
+    // CSVはNotebookLM等の表パーサー展開で上限に達しやすいため、本文(.md)より厳しい専用上限を使う
+    const CSV_MAX_WORDS = 200000;
+    const CSV_WORD_TARGET = 180000;
+    const CSV_MAX_BYTES = 2 * 1024 * 1024;
     // フロントマター+ヘッダ分の概算リザーブ（単語数）
     const OUTPUT_WORD_RESERVE = 20000;
     // 単一OKFブロックの単語数上限（ヘッダと同居させるための予算）
@@ -444,5 +448,5 @@
         return map[ext] || 'text';
     }
 
-    FileFlow.exportCommon = { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage };
+    FileFlow.exportCommon = { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, CSV_MAX_WORDS, CSV_WORD_TARGET, CSV_MAX_BYTES, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage };
 })();
