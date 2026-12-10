@@ -1152,7 +1152,7 @@ tr.gridjs-tr.gridjs-tr-selected .grid-filename {
     align-items: center;
 }
 
-.size-preset-btn, .count-preset-btn {
+.size-preset-btn, .count-preset-btn, .excluded-reason-btn {
     background: var(--card-bg);
     border: 1px solid var(--border-color);
     color: var(--text-secondary);
@@ -1163,12 +1163,12 @@ tr.gridjs-tr.gridjs-tr-selected .grid-filename {
     transition: all 0.2s ease;
 }
 
-.size-preset-btn:hover, .count-preset-btn:hover {
+.size-preset-btn:hover, .count-preset-btn:hover, .excluded-reason-btn:hover {
     border-color: var(--accent-color);
     color: var(--text-primary);
 }
 
-.size-preset-btn.active, .count-preset-btn.active {
+.size-preset-btn.active, .count-preset-btn.active, .excluded-reason-btn.active {
     background: rgba(56, 189, 248, 0.15);
     border-color: var(--accent-color);
     color: var(--accent-color);
@@ -1242,4 +1242,105 @@ tr.gridjs-tr.gridjs-tr-selected .grid-filename {
     color: #cbd5e1;
     line-height: 1.35;
     margin: 0;
+}
+
+/* Excluded Files Preview Panel */
+.excluded-files-panel {
+    margin-top: 0.75rem;
+    background: rgba(15, 23, 42, 0.45);
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    padding: 0.6rem 0.85rem;
+}
+
+.excluded-files-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    user-select: none;
+}
+
+.excluded-files-summary:hover {
+    color: var(--text-primary);
+}
+
+.excluded-csv-btn {
+    padding: 0.2rem 0.55rem;
+    font-size: 0.75rem;
+}
+
+.excluded-files-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 0.65rem;
+}
+
+.excluded-reason-filters {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+
+.excluded-search-input {
+    width: 100%;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.8rem;
+}
+
+.excluded-files-list {
+    margin-top: 0.55rem;
+    max-height: 180px;
+    overflow-y: auto;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 0.4rem;
+    background: rgba(15, 23, 42, 0.6);
+}
+
+.excluded-file-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.55rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    font-size: 0.78rem;
+}
+
+.excluded-file-row:last-child {
+    border-bottom: none;
+}
+
+.excluded-file-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: 'Consolas', 'Courier New', monospace;
+    color: #cbd5e1;
+}
+
+.excluded-file-size {
+    color: var(--text-secondary);
+    white-space: nowrap;
+    font-size: 0.72rem;
+}
+
+.excluded-reason-badge {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    background: rgba(148, 163, 184, 0.15);
+    color: #cbd5e1;
+}
+
+.excluded-empty-note {
+    padding: 0.5rem 0.65rem;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    text-align: center;
 }

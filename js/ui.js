@@ -1,6 +1,6 @@
 // FileFlow — UI Layer
 (function () {
-    const { $, formatBytes, Icons, Glob, FS, escapeHtml, escapeAttr } = FileFlow.utils;
+    const { $, formatBytes, Icons, Glob, FS, escapeHtml, escapeAttr, csvEscape, bomTextBlob, downloadBlob } = FileFlow.utils;
     const State = FileFlow.state;
 
     // =====================
@@ -103,8 +103,8 @@
                     <input type="number" id="llm-max-part-size" class="setting-input-sm" value="4" min="0.01" max="50" step="0.01">
                 </div>
                 <div class="setting-item-block">
-                    <label class="setting-label">Max single file size (MB)</label>
-                    <input type="number" id="llm-max-file-size" class="setting-input-sm" value="1" min="0.01" max="10" step="0.01">
+                    <label class="setting-label">Max single file size (MB, 0 = unlimited / auto-split)</label>
+                    <input type="number" id="llm-max-file-size" class="setting-input-sm" value="0" min="0" max="100" step="0.5">
                 </div>
                 <div class="setting-item-block">
                     <label class="setting-label">Max files per part (0 = unlimited)</label>
@@ -335,8 +335,29 @@
             const container = $('vcxproj-preview-content');
             if (!container) return;
 
-            const { projects, fileItems, totalSizeBytes, activeFilterLabel } = data;
+            const { projects, fileItems, allFilesInfo = [], totalSizeBytes, activeFilterLabel } = data;
             const config = FileFlow.llmExport.getExportConfig();
+
+            // 除外対象ファイル一覧を理由別に集計（プレビュー確認専用・エクスポートには含めない）
+            const REASON_LABELS = {
+                'exclude-pattern': '除外パターン',
+                'non-target': '対象外拡張子',
+                'single-file-size-limit': 'サイズ上限超過'
+            };
+            const excludedFiles = [];
+            const reasonCounts = { 'exclude-pattern': 0, 'non-target': 0, 'single-file-size-limit': 0 };
+            for (const f of allFilesInfo) {
+                let reason = null;
+                if (!f.isExportTarget) {
+                    reason = f.excluded ? 'exclude-pattern' : 'non-target';
+                } else if (config.maxSingleFileSizeBytes > 0 && f.size > config.maxSingleFileSizeBytes) {
+                    reason = 'single-file-size-limit';
+                }
+                if (reason) {
+                    excludedFiles.push({ path: f.relativePath, size: f.size || 0, reason });
+                    reasonCounts[reason]++;
+                }
+            }
 
             // Default state
             let currentMode = projects.length > 0 ? 'vcxproj' : 'folder_structure';
@@ -345,6 +366,13 @@
                 ? config.maxPartSizeBytes / (1024 * 1024)
                 : 4;
             let currentMaxFiles = Number.isFinite(config.maxFilesPerPart) ? config.maxFilesPerPart : 1000;
+
+            const oversizedCount = config.maxSingleFileSizeBytes > 0
+                ? fileItems.filter(f => f.size > config.maxSingleFileSizeBytes).length
+                : 0;
+            const oversizedNote = oversizedCount > 0
+                ? `<div class="folder-preview-note" style="color:#fbbf24">※ ${oversizedCount.toLocaleString()} ファイルが単一ファイル上限 (${formatBytes(config.maxSingleFileSizeBytes)}) 超過のため除外されます（Settings で 0 にすると自動分割で出力）</div>`
+                : '';
 
             // Render container shell
             container.innerHTML = `
@@ -400,6 +428,7 @@
 
                 <div class="export-size-bar">
                     <div class="folder-preview-note">全出力ファイルは推定50万語未満に分割されます（本文・索引・CSV共通）。入力先の語数カウントとは異なる場合があります。</div>
+                    ${oversizedNote}
                 </div>
 
                 <div class="stats-summary vcxproj-summary">
@@ -412,6 +441,10 @@
                     <div class="stat-box">
                         <div class="label">対象ファイル</div>
                         <div class="value" id="preview-file-count">${fileItems.length.toLocaleString()}</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="label">除外ファイル</div>
+                        <div class="value" id="preview-excluded-count" style="color:var(--text-secondary)">${excludedFiles.length.toLocaleString()}</div>
                     </div>
                     <div class="stat-box">
                         <div class="label">元データ容量</div>
@@ -429,6 +462,24 @@
                 </div>
 
                 <div id="export-mode-view-container"></div>
+
+                ${excludedFiles.length > 0 ? `
+                <details class="excluded-files-panel" id="excluded-files-panel">
+                    <summary class="excluded-files-summary">
+                        <span>除外ファイル一覧 (${excludedFiles.length.toLocaleString()} 件 — エクスポートには含まれません)</span>
+                        <button type="button" class="text-btn outline excluded-csv-btn" id="download-excluded-csv-btn">CSV保存 (確認用)</button>
+                    </summary>
+                    <div class="excluded-files-controls">
+                        <div class="excluded-reason-filters">
+                            <button type="button" class="excluded-reason-btn active" data-reason="all">すべて (${excludedFiles.length.toLocaleString()})</button>
+                            ${reasonCounts['exclude-pattern'] ? `<button type="button" class="excluded-reason-btn" data-reason="exclude-pattern">除外パターン (${reasonCounts['exclude-pattern'].toLocaleString()})</button>` : ''}
+                            ${reasonCounts['non-target'] ? `<button type="button" class="excluded-reason-btn" data-reason="non-target">対象外拡張子 (${reasonCounts['non-target'].toLocaleString()})</button>` : ''}
+                            ${reasonCounts['single-file-size-limit'] ? `<button type="button" class="excluded-reason-btn" data-reason="single-file-size-limit">サイズ上限超過 (${reasonCounts['single-file-size-limit'].toLocaleString()})</button>` : ''}
+                        </div>
+                        <input type="text" id="excluded-search-input" class="search-input excluded-search-input" placeholder="除外ファイルを検索 (例: build/, .dll)...">
+                    </div>
+                    <div class="excluded-files-list" id="excluded-files-list"></div>
+                </details>` : ''}
 
                 <div class="modal-actions-footer">
                     <button class="text-btn outline" id="vcxproj-cancel-btn">Cancel</button>
@@ -594,6 +645,73 @@
             };
             bindPresetGroup('.size-preset-btn', 'data-mb', '#custom-part-mb-input', parseFloat, v => { currentPartSizeMB = v; });
             bindPresetGroup('.count-preset-btn', 'data-count', '#custom-count-input', v => parseInt(v, 10), v => { currentMaxFiles = v; });
+
+            // Excluded files panel (lazy-rendered, capped at 200 rows for 100k+ files)
+            const excludedPanel = modal.querySelector('#excluded-files-panel');
+            if (excludedPanel) {
+                let excludedReason = 'all';
+                let excludedQuery = '';
+                const EXCLUDED_LIMIT = 200;
+                const getFilteredExcluded = () => {
+                    const q = excludedQuery.toLowerCase();
+                    return excludedFiles.filter(item =>
+                        (excludedReason === 'all' || item.reason === excludedReason) &&
+                        (!q || item.path.toLowerCase().includes(q))
+                    );
+                };
+                const renderExcludedList = () => {
+                    const listEl = excludedPanel.querySelector('#excluded-files-list');
+                    if (!listEl) return;
+                    const matched = getFilteredExcluded();
+                    if (!matched.length) {
+                        listEl.innerHTML = '<div class="excluded-empty-note">一致する除外ファイルはありません</div>';
+                        return;
+                    }
+                    const rows = matched.slice(0, EXCLUDED_LIMIT).map(item =>
+                        `<div class="excluded-file-row">` +
+                        `<span class="excluded-file-path" title="${escapeAttr(item.path)}">${escapeHtml(item.path)}</span>` +
+                        `<span class="excluded-file-size">${formatBytes(item.size)}</span>` +
+                        `<span class="tag-badge excluded-reason-badge">${escapeHtml(REASON_LABELS[item.reason] || item.reason)}</span>` +
+                        `</div>`
+                    );
+                    if (matched.length > EXCLUDED_LIMIT) {
+                        rows.push(`<div class="excluded-empty-note">先頭 ${EXCLUDED_LIMIT} 件を表示中（全 ${matched.length.toLocaleString()} 件）— 検索または理由フィルタで絞り込めます</div>`);
+                    }
+                    listEl.innerHTML = rows.join('');
+                };
+
+                excludedPanel.addEventListener('toggle', () => {
+                    if (excludedPanel.open) renderExcludedList();
+                });
+                excludedPanel.querySelectorAll('.excluded-reason-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        excludedPanel.querySelectorAll('.excluded-reason-btn').forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        excludedReason = btn.getAttribute('data-reason');
+                        renderExcludedList();
+                    });
+                });
+                const excludedSearch = excludedPanel.querySelector('#excluded-search-input');
+                if (excludedSearch) {
+                    excludedSearch.addEventListener('input', e => {
+                        excludedQuery = e.target.value;
+                        renderExcludedList();
+                    });
+                }
+                const csvBtn = excludedPanel.querySelector('#download-excluded-csv-btn');
+                if (csvBtn) {
+                    csvBtn.addEventListener('click', e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const matched = getFilteredExcluded();
+                        const lines = ['Path,Size (Bytes),Reason'];
+                        for (const item of matched) {
+                            lines.push([item.path, item.size, item.reason].map(csvEscape).join(','));
+                        }
+                        downloadBlob(bomTextBlob(lines.join('\n') + '\n', 'text/csv;charset=utf-8;'), 'excluded_files_preview.csv');
+                    });
+                }
+            }
 
             // Execute export button
             modal.querySelector('#vcxproj-execute-btn').addEventListener('click', async () => {

@@ -71,8 +71,8 @@ Include（`!` なし）と Exclude（`!` 付き）を組み合わせ可能で、
 | Show full path in List View | ✅ ON | リストビューでフルパス表示 |
 | Max part size (MB) | 4 | LLMエクスポートのパート容量上限 |
 | Max files per part | 1000 | LLMエクスポートのパート件数上限（0=無制限） |
-| Max single file size (MB) | 1 | LLMエクスポートの単一ファイル上限 |
-| Target extensions | 既定セット | LLMエクスポートの対象拡張子 |
+| Max single file size (MB) | 0 (無制限) | LLMエクスポートの単一ファイル上限（0=無制限・自動分割、0超=超過ファイルを除外） |
+| Target extensions | 既定セット | LLMエクスポートの対象拡張子（`Makefile`/`Dockerfile`等の拡張子なし・主要設定ドットファイルも自動対象） |
 | Exclude patterns | 既定セット | LLMエクスポートの除外Glob（生成物ノイズ除去、空＝無効） |
 
 設定は `localStorage` に自動永続化される。

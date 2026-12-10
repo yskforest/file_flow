@@ -11,22 +11,57 @@
         ext: '.md',                              // OKF concept documents are Markdown
         maxPartSizeBytes: 4 * 1024 * 1024,       // 4MB per output file
         maxFilesPerPart: 1000,                   // max files per output part (0 = unlimited)
-        maxSingleFileSizeBytes: 1 * 1024 * 1024,  // Skip files > 1MB by default
+        maxSingleFileSizeBytes: 0,               // 0 = unlimited (large text files are auto-split across parts)
         excludePatterns: '**/node_modules/** **/dist/** **/build/** **/out/** **/target/** **/__pycache__/** **/.venv/** **/*.min.js **/*.min.css **/*.bundle.js',
         sourceExtensions: new Set([
-            '.cpp', '.c', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.inl',
+            '.cpp', '.c', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.inl', '.m', '.mm', '.cu', '.cuh',
             '.cs', '.rc', '.idl', '.def', '.asm', '.s',
-            '.java', '.py', '.js', '.ts', '.jsx', '.tsx',
-            '.xml', '.xaml', '.json', '.yml', '.yaml',
-            '.sql', '.proto', '.thrift',
+            '.java', '.kt', '.kts', '.scala', '.groovy', '.gradle', '.sbt',
+            '.py', '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs',
+            '.go', '.rs', '.rb', '.php', '.swift', '.lua', '.r', '.dart', '.ex', '.exs', '.erl', '.zig',
+            '.html', '.htm', '.css', '.scss', '.sass', '.less', '.vue', '.svelte', '.astro',
+            '.xml', '.xaml', '.json', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf',
+            '.sql', '.proto', '.thrift', '.graphql', '.gql',
             '.hlsl', '.glsl', '.fx',
-            '.cmake', '.mk', '.mak',
-            '.bat', '.cmd', '.sh', '.ps1',
-            '.txt', '.md', '.rst', '.cfg', '.ini', '.conf', '.toml',
-            '.sln', '.vcxproj', '.csproj', '.props', '.targets'
+            '.cmake', '.mk', '.mak', '.mod', '.sum', '.in',
+            '.bat', '.cmd', '.sh', '.bash', '.zsh', '.ps1',
+            '.txt', '.md', '.rst', '.csv', '.tsv',
+            '.sln', '.vcxproj', '.filters', '.csproj', '.props', '.targets', '.manifest', '.resx'
         ]),
         chunkSize: 500  // Files per UI-yield chunk
     };
+
+    // 拡張子なしでもコードベース理解に重要なファイル・設定ドットファイル
+    const KNOWN_EXTENSIONLESS_FILES = new Set([
+        'makefile', 'gnumakefile', 'dockerfile', 'containerfile', 'jenkinsfile',
+        'vagrantfile', 'procfile', 'rakefile', 'gemfile', 'podfile', 'brewfile',
+        'justfile', 'license', 'licence', 'readme', 'changelog', 'contributing',
+        'authors', 'notice', 'conanfile'
+    ]);
+    const KNOWN_CONFIG_DOTFILES = new Set([
+        '.clang-format', '.clang-tidy', '.editorconfig', '.gitignore', '.gitattributes',
+        '.dockerignore', '.npmrc', '.nvmrc', '.python-version', '.tool-versions',
+        '.gitlab-ci.yml', '.env.example', '.env.sample'
+    ]);
+    const ALLOWED_DOT_DIRS = new Set(['.github', '.gitlab', '.circleci']);
+
+    function _isAllowedDotEntry(entry) {
+        if (!entry || !entry.name || entry.name.charAt(0) !== '.') return true;
+        const lower = entry.name.toLowerCase();
+        if (entry.isDirectory) return ALLOWED_DOT_DIRS.has(lower);
+        return KNOWN_CONFIG_DOTFILES.has(lower) ||
+            lower.startsWith('.eslintrc') || lower.startsWith('.prettierrc');
+    }
+
+    function _isTargetSourceFile(filename, sourceExtensions) {
+        const ext = _getExtension(filename);
+        if (ext && sourceExtensions.has(ext)) return true;
+        const lower = String(filename || '').split('/').pop().toLowerCase();
+        if (KNOWN_EXTENSIONLESS_FILES.has(lower) || KNOWN_CONFIG_DOTFILES.has(lower)) return true;
+        if (lower.startsWith('dockerfile.') || lower.startsWith('makefile.')) return true;
+        if (lower.startsWith('.eslintrc') || lower.startsWith('.prettierrc')) return true;
+        return false;
+    }
 
     // OKFブロック1件あたりのメタデータ・オーバーヘッド概算（割付推定用）
     const BLOCK_OVERHEAD_EST = 512;
@@ -434,19 +469,27 @@
     }
 
     function _detectLanguage(filename) {
-        const ext = filename.split('.').pop().toLowerCase();
+        const base = String(filename || '').split('/').pop().toLowerCase();
+        if (base === 'dockerfile' || base.startsWith('dockerfile.')) return 'dockerfile';
+        if (base === 'makefile' || base === 'gnumakefile' || base.startsWith('makefile.')) return 'makefile';
+        const ext = base.includes('.') ? base.split('.').pop() : '';
         const map = {
-            'cpp': 'cpp', 'c': 'c', 'cc': 'cpp', 'cxx': 'cpp', 'h': 'cpp', 'hpp': 'cpp', 'hxx': 'cpp', 'inl': 'cpp',
-            'cs': 'csharp', 'java': 'java', 'py': 'python', 'js': 'javascript', 'ts': 'typescript',
-            'jsx': 'javascript', 'tsx': 'typescript', 'xml': 'xml', 'xaml': 'xml', 'json': 'json',
-            'yml': 'yaml', 'yaml': 'yaml', 'sql': 'sql', 'proto': 'protobuf', 'thrift': 'thrift',
+            'cpp': 'cpp', 'c': 'c', 'cc': 'cpp', 'cxx': 'cpp', 'h': 'cpp', 'hpp': 'cpp', 'hxx': 'cpp', 'inl': 'cpp', 'cu': 'cpp', 'cuh': 'cpp',
+            'm': 'objectivec', 'mm': 'objectivec',
+            'cs': 'csharp', 'java': 'java', 'kt': 'kotlin', 'kts': 'kotlin', 'scala': 'scala', 'groovy': 'groovy', 'gradle': 'groovy',
+            'py': 'python', 'js': 'javascript', 'mjs': 'javascript', 'cjs': 'javascript', 'ts': 'typescript',
+            'jsx': 'javascript', 'tsx': 'typescript', 'go': 'go', 'rs': 'rust', 'rb': 'ruby', 'php': 'php',
+            'swift': 'swift', 'lua': 'lua', 'r': 'r', 'dart': 'dart', 'ex': 'elixir', 'exs': 'elixir', 'erl': 'erlang', 'zig': 'zig',
+            'html': 'html', 'htm': 'html', 'css': 'css', 'scss': 'scss', 'sass': 'sass', 'less': 'less', 'vue': 'html', 'svelte': 'html',
+            'xml': 'xml', 'xaml': 'xml', 'json': 'json', 'yml': 'yaml', 'yaml': 'yaml',
+            'sql': 'sql', 'proto': 'protobuf', 'thrift': 'thrift', 'graphql': 'graphql', 'gql': 'graphql',
             'hlsl': 'hlsl', 'glsl': 'glsl', 'fx': 'hlsl', 'cmake': 'cmake', 'mk': 'makefile', 'mak': 'makefile',
-            'bat': 'bat', 'cmd': 'bat', 'sh': 'bash', 'ps1': 'powershell', 'txt': 'plaintext', 'md': 'markdown',
-            'rst': 'rst', 'cfg': 'ini', 'ini': 'ini', 'conf': 'ini', 'toml': 'toml',
-            'sln': 'plaintext', 'vcxproj': 'xml', 'csproj': 'xml', 'props': 'xml', 'targets': 'xml'
+            'bat': 'bat', 'cmd': 'bat', 'sh': 'bash', 'bash': 'bash', 'zsh': 'bash', 'ps1': 'powershell',
+            'txt': 'plaintext', 'md': 'markdown', 'rst': 'rst', 'cfg': 'ini', 'ini': 'ini', 'conf': 'ini', 'toml': 'toml',
+            'sln': 'plaintext', 'vcxproj': 'xml', 'filters': 'xml', 'csproj': 'xml', 'props': 'xml', 'targets': 'xml', 'manifest': 'xml', 'resx': 'xml'
         };
         return map[ext] || 'text';
     }
 
-    FileFlow.exportCommon = { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, CSV_MAX_WORDS, CSV_WORD_TARGET, CSV_MAX_BYTES, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage };
+    FileFlow.exportCommon = { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, CSV_MAX_WORDS, CSV_WORD_TARGET, CSV_MAX_BYTES, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _isAllowedDotEntry, _isTargetSourceFile, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage };
 })();

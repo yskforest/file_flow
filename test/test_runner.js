@@ -785,6 +785,30 @@
         assert.equal(totalRows, rows.length);
     });
 
+    test("llmExport — default single-file limit is unlimited and special/dot config files are targeted", () => {
+        const t = FileFlow.llmExport._internals;
+        const orig = FileFlow.state.appSettings.llmExportConfig;
+        try {
+            FileFlow.state.appSettings.llmExportConfig = {};
+            const cfg = FileFlow.llmExport.getExportConfig();
+            assert.equal(cfg.maxSingleFileSizeBytes, 0);
+            assert.equal(FileFlow.llmExport.normalizeSettings({ maxSingleFileSizeMB: 0 }).maxSingleFileSizeMB, 0);
+            assert.equal(t.isTargetSourceFile('Makefile', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('Dockerfile.prod', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('main.go', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('lib.rs', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('.clang-format', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('app.dll', cfg.sourceExtensions), false);
+            assert.equal(t.isAllowedDotEntry({ name: '.github', isDirectory: true }), true);
+            assert.equal(t.isAllowedDotEntry({ name: '.git', isDirectory: true }), false);
+            assert.equal(t.isAllowedDotEntry({ name: '.vs', isDirectory: true }), false);
+            assert.equal(t.isAllowedDotEntry({ name: '.editorconfig', isFile: true }), true);
+            assert.equal(t.isAllowedDotEntry({ name: '.DS_Store', isFile: true }), false);
+        } finally {
+            FileFlow.state.appSettings.llmExportConfig = orig;
+        }
+    });
+
     test("llmExport — index shards stay under 500k words with unlimited bytes", async () => {
         const t = FileFlow.llmExport._internals;
         FileFlow.state.currentRootEntries = [];

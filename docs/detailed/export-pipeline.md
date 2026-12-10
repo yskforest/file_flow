@@ -61,8 +61,8 @@ All Filesテーブル行単位でパート容量上限に収まるよう分割�
 |---|---|---|
 | `maxPartSizeMB` | 4 | 保存設定は0.01〜50MiB。プレビューの0＝一括 |
 | `maxFilesPerPart` | 1000 | パート件数上限（0＝無制限） |
-| `maxSingleFileSizeMB` | 1 | 単一ファイル上限（超過分は除外） |
-| `sourceExtensions` | 既定セット | 対象拡張子（カンマ区切り） |
+| `maxSingleFileSizeMB` | 0 | 単一ファイル上限（0＝無制限・自動分割、0.01〜100MiB指定時は超過分を除外） |
+| `sourceExtensions` | 既定セット | 対象拡張子（カンマ区切り）。`Makefile`/`Dockerfile`等の拡張子なし・`.github`/`.editorconfig`等の主要設定ファイルも自動対象 |
 | `excludePatterns` | 既定セット（下記） | 除外Glob（スペース区切り、空文字＝無効） |
 
 既定の除外パターン: `**/node_modules/** **/dist/** **/build/** **/out/** **/target/** **/__pycache__/** **/.venv/** **/*.min.js **/*.min.css **/*.bundle.js`

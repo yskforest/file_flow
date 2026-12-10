@@ -8,7 +8,7 @@
         DEFAULT_CONFIG, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET,
         _splitContent, countWords, _splitContentByWords, _splitContentDualWords,
         createExcludeMatcher, assignParts, _buildSubtree,
-        VcxprojParser, _getExtension, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage
+        VcxprojParser, _getExtension, _isAllowedDotEntry, _isTargetSourceFile, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage
     } = FileFlow.exportCommon;
     const SourceConsolidator = FileFlow.SourceConsolidator;
     const { _shardCsvRows, _shardTargetFilesCsv, _shardFolderStructureCsv, _shardVcxprojCsv, _generateTargetFilesCsv, _generateFolderStructureCsv, _generateVcxprojCsv, _generateIndexMd } = FileFlow.exportFormat;
@@ -30,6 +30,7 @@
         const scanErrors = [];
 
         await FS.traverse(roots, async entry => {
+            if (State.appSettings.excludeDots && !_isAllowedDotEntry(entry)) return false;
             if (entry.isFile) {
                 const lname = entry.name.toLowerCase();
                 if (lname.endsWith('.vcxproj') && !lname.endsWith('.vcxproj.filters') && !lname.endsWith('.vcxproj.user')) {
@@ -40,7 +41,7 @@
                 allFileEntries.push(entry);
             }
             return true;
-        }, { excludeDots: State.appSettings.excludeDots, onError(entry,error) { scanErrors.push({ path: entry.fullPath, status: 'failed', reason: 'directory-read: ' + String(error.message || error) }); } });
+        }, { excludeDots: false, onError(entry,error) { scanErrors.push({ path: entry.fullPath, status: 'failed', reason: 'directory-read: ' + String(error.message || error) }); } });
 
         const projects = [];
         const projectFileMap = new Map();
@@ -103,7 +104,7 @@
 
             if (globMatcher && !globMatcher(entry.name, relativePath)) continue;
 
-            const isSourceTarget = config.sourceExtensions.has(ext);
+            const isSourceTarget = _isTargetSourceFile(entry.name, config.sourceExtensions);
             const isExcluded = !!(excludeMatcher && excludeMatcher(entry.name, relativePath));
 
             let fileSize = 0;
@@ -313,7 +314,7 @@
         const out = { ...saved };
         const positive = (value, fallback, min, max) => value !== '' && value !== null && Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max ? Number(value) : fallback;
         out.maxPartSizeMB = positive(saved.maxPartSizeMB, 4, 0.01, 50);
-        out.maxSingleFileSizeMB = positive(saved.maxSingleFileSizeMB, 1, 0.01, 10);
+        out.maxSingleFileSizeMB = positive(saved.maxSingleFileSizeMB, 0, 0, 100);
         out.maxFilesPerPart = Math.floor(positive(saved.maxFilesPerPart, 1000, 0, 100000));
         return out;
     }
@@ -330,9 +331,8 @@
                 : DEFAULT_CONFIG.maxPartSizeBytes,
             maxFilesPerPart: (maxFilesRaw === 0) ? 0
                 : (Number.isFinite(+maxFilesRaw) && +maxFilesRaw > 0 ? Math.floor(+maxFilesRaw) : DEFAULT_CONFIG.maxFilesPerPart),
-            maxSingleFileSizeBytes: saved.maxSingleFileSizeMB
-                ? saved.maxSingleFileSizeMB * 1024 * 1024
-                : DEFAULT_CONFIG.maxSingleFileSizeBytes,
+            maxSingleFileSizeBytes: (saved.maxSingleFileSizeMB === 0) ? 0
+                : (saved.maxSingleFileSizeMB > 0 ? saved.maxSingleFileSizeMB * 1024 * 1024 : DEFAULT_CONFIG.maxSingleFileSizeBytes),
             sourceExtensions: saved.sourceExtensions
                 ? new Set(saved.sourceExtensions.split(',').map(s => s.trim().toLowerCase()).filter(Boolean))
                 : DEFAULT_CONFIG.sourceExtensions,
@@ -368,7 +368,7 @@
         MAX_OUTPUT_WORDS,
         OUTPUT_WORD_TARGET,
         // テスト用の内部公開（仕様外）
-        _internals: { getExtension: _getExtension, detectLanguage: _detectLanguage, fuzzyMatchProject: _fuzzyMatchProject, detectEntryPoints: _detectEntryPoints,
+        _internals: { getExtension: _getExtension, isTargetSourceFile: _isTargetSourceFile, isAllowedDotEntry: _isAllowedDotEntry, detectLanguage: _detectLanguage, fuzzyMatchProject: _fuzzyMatchProject, detectEntryPoints: _detectEntryPoints,
             generateTargetFilesCsv: _generateTargetFilesCsv, generateFolderStructureCsv: _generateFolderStructureCsv, generateVcxprojCsv: _generateVcxprojCsv,
             generateIndexMd: _generateIndexMd, assignParts, buildSubtree: _buildSubtree,
             splitContent: _splitContent, countWords, splitContentByWords: _splitContentByWords, splitContentDualWords: _splitContentDualWords,
