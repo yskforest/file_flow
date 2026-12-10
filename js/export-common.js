@@ -6,38 +6,38 @@
     //  Default Configuration
     // =====================================================================
 
+    // 既知バイナリ拡張子ブラックリスト（デフォルトはブラックリスト＋Nullバイト検査でバイナリを除外）
+    const BINARY_EXTENSIONS = new Set([
+        // 画像
+        '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.cur', '.webp', '.tif', '.tiff',
+        '.psd', '.tga', '.dds', '.icns', '.heic', '.avif',
+        // 音声・動画
+        '.mp3', '.wav', '.ogg', '.flac', '.aac', '.m4a', '.wma',
+        '.mp4', '.avi', '.mov', '.mkv', '.wmv', '.webm', '.flv', '.m4v',
+        // フォント
+        '.ttf', '.otf', '.woff', '.woff2', '.eot', '.fon', '.fnt',
+        // アーカイブ・パッケージ
+        '.zip', '.7z', '.rar', '.tar', '.gz', '.bz2', '.xz', '.zst', '.cab',
+        '.msi', '.deb', '.rpm', '.dmg', '.iso', '.jar', '.war', '.nupkg', '.whl', '.apk', '.ipa',
+        // 実行ファイル・オブジェクト・コンパイル済み・DB・Office/PDF
+        '.exe', '.dll', '.so', '.dylib', '.sys', '.drv', '.ocx', '.cpl', '.scr', '.com',
+        '.lib', '.a', '.o', '.obj', '.pdb', '.idb', '.ilk', '.iobj', '.ipdb', '.exp', '.pch',
+        '.res', '.tlb', '.class', '.pyc', '.pyo', '.wasm', '.bin', '.dat', '.nls',
+        '.db', '.sqlite', '.sqlite3', '.mdb', '.accdb',
+        '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.chm', '.hlp', '.swf'
+    ]);
+
     const DEFAULT_CONFIG = {
         mode: 'auto',                            // 'auto' | 'vcxproj' | 'folder_structure'
         ext: '.md',                              // OKF concept documents are Markdown
         maxPartSizeBytes: 4 * 1024 * 1024,       // 4MB per output file
         maxFilesPerPart: 1000,                   // max files per output part (0 = unlimited)
         maxSingleFileSizeBytes: 0,               // 0 = unlimited (large text files are auto-split across parts)
-        excludePatterns: '**/node_modules/** **/dist/** **/build/** **/out/** **/target/** **/__pycache__/** **/.venv/** **/*.min.js **/*.min.css **/*.bundle.js',
-        sourceExtensions: new Set([
-            '.cpp', '.c', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.inl', '.m', '.mm', '.cu', '.cuh',
-            '.cs', '.rc', '.idl', '.def', '.asm', '.s',
-            '.java', '.kt', '.kts', '.scala', '.groovy', '.gradle', '.sbt',
-            '.py', '.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs',
-            '.go', '.rs', '.rb', '.php', '.swift', '.lua', '.r', '.dart', '.ex', '.exs', '.erl', '.zig',
-            '.html', '.htm', '.css', '.scss', '.sass', '.less', '.vue', '.svelte', '.astro',
-            '.xml', '.xaml', '.json', '.yml', '.yaml', '.toml', '.ini', '.cfg', '.conf',
-            '.sql', '.proto', '.thrift', '.graphql', '.gql',
-            '.hlsl', '.glsl', '.fx',
-            '.cmake', '.mk', '.mak', '.mod', '.sum', '.in',
-            '.bat', '.cmd', '.sh', '.bash', '.zsh', '.ps1',
-            '.txt', '.md', '.rst', '.csv', '.tsv',
-            '.sln', '.vcxproj', '.filters', '.csproj', '.props', '.targets', '.manifest', '.resx'
-        ]),
+        excludePatterns: '',                     // 空 = 除外パターンなし（必要時のみ設定欄で指定）
+        sourceExtensions: new Set(),             // 空 = バイナリ除外（ブラックリスト＋Nullバイト検査）で全テキスト対象
         chunkSize: 500  // Files per UI-yield chunk
     };
 
-    // 拡張子なしでもコードベース理解に重要なファイル・設定ドットファイル
-    const KNOWN_EXTENSIONLESS_FILES = new Set([
-        'makefile', 'gnumakefile', 'dockerfile', 'containerfile', 'jenkinsfile',
-        'vagrantfile', 'procfile', 'rakefile', 'gemfile', 'podfile', 'brewfile',
-        'justfile', 'license', 'licence', 'readme', 'changelog', 'contributing',
-        'authors', 'notice', 'conanfile'
-    ]);
     const KNOWN_CONFIG_DOTFILES = new Set([
         '.clang-format', '.clang-tidy', '.editorconfig', '.gitignore', '.gitattributes',
         '.dockerignore', '.npmrc', '.nvmrc', '.python-version', '.tool-versions',
@@ -53,13 +53,28 @@
             lower.startsWith('.eslintrc') || lower.startsWith('.prettierrc');
     }
 
+    // sourceExtensions が空ならブラックリスト方式（既知バイナリ拡張子以外すべて対象）。
+    // 明示指定されている場合はホワイトリストとして絞り込む。
     function _isTargetSourceFile(filename, sourceExtensions) {
         const ext = _getExtension(filename);
-        if (ext && sourceExtensions.has(ext)) return true;
-        const lower = String(filename || '').split('/').pop().toLowerCase();
-        if (KNOWN_EXTENSIONLESS_FILES.has(lower) || KNOWN_CONFIG_DOTFILES.has(lower)) return true;
-        if (lower.startsWith('dockerfile.') || lower.startsWith('makefile.')) return true;
-        if (lower.startsWith('.eslintrc') || lower.startsWith('.prettierrc')) return true;
+        if (sourceExtensions && sourceExtensions.size > 0) {
+            return !!(ext && sourceExtensions.has(ext));
+        }
+        return !(ext && BINARY_EXTENSIONS.has(ext));
+    }
+
+    // 先頭512バイトのNullバイト検査（UTF-16 BOM付きテキストは除外しない）
+    function _isBinaryBuffer(uint8) {
+        if (!uint8 || !uint8.length) return false;
+        if (uint8.length >= 2) {
+            if ((uint8[0] === 0xFF && uint8[1] === 0xFE) || (uint8[0] === 0xFE && uint8[1] === 0xFF)) {
+                return false;
+            }
+        }
+        const limit = Math.min(uint8.length, 512);
+        for (let i = 0; i < limit; i++) {
+            if (uint8[i] === 0) return true;
+        }
         return false;
     }
 
@@ -491,5 +506,5 @@
         return map[ext] || 'text';
     }
 
-    FileFlow.exportCommon = { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, CSV_MAX_WORDS, CSV_WORD_TARGET, CSV_MAX_BYTES, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _isAllowedDotEntry, _isTargetSourceFile, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage };
+    FileFlow.exportCommon = { yamlFrontmatter, generatedMetadata, markdownText, markdownLink, BINARY_EXTENSIONS, DEFAULT_CONFIG, BLOCK_OVERHEAD_EST, SUBTREE_MAX_LINES, PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, CSV_MAX_WORDS, CSV_WORD_TARGET, CSV_MAX_BYTES, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET, INDEX_SHARD_HEAD_EST_WORDS, _splitContent, countWords, _splitContentByWords, _splitContentDualWords, createExcludeMatcher, assignParts, _buildSubtree, _buildIndexShardHead, VcxprojParser, _getExtension, _isAllowedDotEntry, _isTargetSourceFile, _isBinaryBuffer, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage };
 })();

@@ -534,7 +534,7 @@
 
     test("llmExport — exclude matcher drops generated noise", () => {
         const t = FileFlow.llmExport._internals;
-        const m = t.createExcludeMatcher(FileFlow.llmExport.DEFAULT_CONFIG.excludePatterns);
+        const m = t.createExcludeMatcher('**/node_modules/** **/dist/** **/build/** **/*.min.js');
         assert.ok(m);
         assert.ok(!m('app.js', 'src/app.js'));
         assert.ok(m('a.js', 'node_modules/pkg/a.js'));
@@ -560,9 +560,9 @@
     test("llmExport — getExportConfig excludes default", () => {
         FileFlow.state.appSettings = { llmExportConfig: {} };
         const cfg = FileFlow.llmExport.getExportConfig();
-        assert.ok(cfg.excludePatterns.includes('node_modules'));
-        FileFlow.state.appSettings = { llmExportConfig: { excludePatterns: '' } };
-        assert.equal(FileFlow.llmExport.getExportConfig().excludePatterns, '');
+        assert.equal(cfg.excludePatterns, '');
+        FileFlow.state.appSettings = { llmExportConfig: { settingsVersion: 3, excludePatterns: '**/dist/**' } };
+        assert.equal(FileFlow.llmExport.getExportConfig().excludePatterns, '**/dist/**');
         FileFlow.state.appSettings = {};
     });
 
@@ -785,25 +785,54 @@
         assert.equal(totalRows, rows.length);
     });
 
-    test("llmExport — default single-file limit is unlimited and special/dot config files are targeted", () => {
+    test("llmExport — binary blacklist, runtime binary check, and v1 settings migration", async () => {
         const t = FileFlow.llmExport._internals;
+        const { SourceConsolidator } = FileFlow.llmExport;
         const orig = FileFlow.state.appSettings.llmExportConfig;
         try {
             FileFlow.state.appSettings.llmExportConfig = {};
             const cfg = FileFlow.llmExport.getExportConfig();
             assert.equal(cfg.maxSingleFileSizeBytes, 0);
-            assert.equal(FileFlow.llmExport.normalizeSettings({ maxSingleFileSizeMB: 0 }).maxSingleFileSizeMB, 0);
+            assert.equal(cfg.sourceExtensions.size, 0);
+            // 旧v1既定(1MB)は0(無制限)へ自動移行、v2明示指定(1MB)は保持
+            assert.equal(FileFlow.llmExport.normalizeSettings({ maxSingleFileSizeMB: 1 }).maxSingleFileSizeMB, 0);
+            assert.equal(FileFlow.llmExport.normalizeSettings({ settingsVersion: 2, maxSingleFileSizeMB: 1 }).maxSingleFileSizeMB, 1);
+            // ブラックリスト方式: 未知テキスト・レガシー定義・拡張子なしをすべて拾い、バイナリ拡張子のみ除外
             assert.equal(t.isTargetSourceFile('Makefile', cfg.sourceExtensions), true);
-            assert.equal(t.isTargetSourceFile('Dockerfile.prod', cfg.sourceExtensions), true);
-            assert.equal(t.isTargetSourceFile('main.go', cfg.sourceExtensions), true);
-            assert.equal(t.isTargetSourceFile('lib.rs', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('kernel32.spec', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('driver.inf', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('com.rgs', cfg.sourceExtensions), true);
+            assert.equal(t.isTargetSourceFile('COPYING', cfg.sourceExtensions), true);
             assert.equal(t.isTargetSourceFile('.clang-format', cfg.sourceExtensions), true);
             assert.equal(t.isTargetSourceFile('app.dll', cfg.sourceExtensions), false);
+            assert.equal(t.isTargetSourceFile('icon.ico', cfg.sourceExtensions), false);
+            assert.equal(t.isTargetSourceFile('image.bmp', cfg.sourceExtensions), false);
+            // ホワイトリスト明示指定時は絞り込みとして機能
+            assert.equal(t.isTargetSourceFile('a.js', new Set(['.js'])), true);
+            assert.equal(t.isTargetSourceFile('a.cpp', new Set(['.js'])), false);
+            // Nullバイト検査（UTF-16 BOMは除外しない）
+            assert.equal(t.isBinaryBuffer(new Uint8Array([0x7F, 0x45, 0x4C, 0x46, 0x00])), true);
+            assert.equal(t.isBinaryBuffer(new Uint8Array([0xFF, 0xFE, 0x61, 0x00])), false);
+            assert.equal(t.isBinaryBuffer(new Uint8Array([0x61, 0x62, 0x63])), false);
+            // ドットエントリ判定
             assert.equal(t.isAllowedDotEntry({ name: '.github', isDirectory: true }), true);
             assert.equal(t.isAllowedDotEntry({ name: '.git', isDirectory: true }), false);
-            assert.equal(t.isAllowedDotEntry({ name: '.vs', isDirectory: true }), false);
             assert.equal(t.isAllowedDotEntry({ name: '.editorconfig', isFile: true }), true);
             assert.equal(t.isAllowedDotEntry({ name: '.DS_Store', isFile: true }), false);
+            // 未知拡張子のバイナリファイルは consolidate 時に binary-file で除外される
+            const binEntry = { name: 'data.3t', fullPath: '/root/data.3t', file: (ok) => ok(new Blob([new Uint8Array([1, 2, 0, 3])])) };
+            const txtEntry = { name: 'foo.spec', fullPath: '/root/foo.spec', file: (ok) => ok(new Blob(['@ stdcall Foo()\n'])) };
+            const { report } = await SourceConsolidator.consolidate({
+                fileItems: [
+                    { entry: binEntry, relativePath: 'data.3t', projectName: '', filter: '', size: 4 },
+                    { entry: txtEntry, relativePath: 'foo.spec', projectName: '', filter: '', size: 16 }
+                ],
+                projects: [], mode: 'folder_structure', ext: '.md',
+                maxPartSize: 1024 * 1024, maxFilesPerPart: 0, maxSingleFileSize: 0, onProgress: null
+            });
+            assert.equal(report.find(r => r.path === 'data.3t').status, 'excluded');
+            assert.equal(report.find(r => r.path === 'data.3t').reason, 'binary-file');
+            assert.equal(report.find(r => r.path === 'foo.spec').status, 'exported');
         } finally {
             FileFlow.state.appSettings.llmExportConfig = orig;
         }

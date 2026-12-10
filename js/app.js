@@ -91,7 +91,8 @@
         const llmMaxFiles = $('llm-max-files-per-part');
         if (llmMaxFiles) llmMaxFiles.value = (llmCfg.maxFilesPerPart === 0) ? 0 : (llmCfg.maxFilesPerPart || 1000);
         const llmExts = $('llm-extensions');
-        if (llmExts) llmExts.value = llmCfg.sourceExtensions || FileFlow.llmExport.getDefaultExtensionsString();
+        if (llmExts) llmExts.value = (llmCfg.sourceExtensions !== undefined && llmCfg.sourceExtensions !== null)
+            ? llmCfg.sourceExtensions : FileFlow.llmExport.getDefaultExtensionsString();
         const llmExcludes = $('llm-excludes');
         if (llmExcludes) llmExcludes.value = (llmCfg.excludePatterns !== undefined && llmCfg.excludePatterns !== null)
             ? llmCfg.excludePatterns : FileFlow.llmExport.getDefaultExcludesString();

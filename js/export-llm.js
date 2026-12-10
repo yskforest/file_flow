@@ -8,7 +8,7 @@
         DEFAULT_CONFIG, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET,
         _splitContent, countWords, _splitContentByWords, _splitContentDualWords,
         createExcludeMatcher, assignParts, _buildSubtree,
-        VcxprojParser, _getExtension, _isAllowedDotEntry, _isTargetSourceFile, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage
+        VcxprojParser, _getExtension, _isAllowedDotEntry, _isTargetSourceFile, _isBinaryBuffer, _fuzzyMatchProject, _detectEntryPoints, _detectLanguage
     } = FileFlow.exportCommon;
     const SourceConsolidator = FileFlow.SourceConsolidator;
     const { _shardCsvRows, _shardTargetFilesCsv, _shardFolderStructureCsv, _shardVcxprojCsv, _generateTargetFilesCsv, _generateFolderStructureCsv, _generateVcxprojCsv, _generateIndexMd } = FileFlow.exportFormat;
@@ -310,11 +310,25 @@
 
     // =====================================================================
     //  CSV Generators (all outputs guaranteed < 500k words via sharding)
+    const SETTINGS_VERSION = 3;
+    const LEGACY_DEFAULT_EXCLUDES = '**/node_modules/** **/dist/** **/build/** **/out/** **/target/** **/__pycache__/** **/.venv/** **/*.min.js **/*.min.css **/*.bundle.js';
+
     function normalizeSettings(saved) {
         const out = { ...saved };
         const positive = (value, fallback, min, max) => value !== '' && value !== null && Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max ? Number(value) : fallback;
+        // 旧設定からの自動移行（v1: 1MB除外・固定拡張子ホワイトリスト / v2以前: 既定excludePatterns）
+        const ver = Number(saved.settingsVersion) || 0;
+        const isLegacyV1 = ver < 2;
+        const rawSingleMB = (isLegacyV1 && Number(saved.maxSingleFileSizeMB) === 1) ? 0 : saved.maxSingleFileSizeMB;
+        if (isLegacyV1 && typeof saved.sourceExtensions === 'string' && saved.sourceExtensions.split(',').length >= 20 && saved.sourceExtensions.includes('.cpp') && saved.sourceExtensions.includes('.vcxproj')) {
+            out.sourceExtensions = '';
+        }
+        if (ver < 3 && typeof saved.excludePatterns === 'string' && saved.excludePatterns.trim() === LEGACY_DEFAULT_EXCLUDES) {
+            out.excludePatterns = '';
+        }
+        out.settingsVersion = SETTINGS_VERSION;
         out.maxPartSizeMB = positive(saved.maxPartSizeMB, 4, 0.01, 50);
-        out.maxSingleFileSizeMB = positive(saved.maxSingleFileSizeMB, 0, 0, 100);
+        out.maxSingleFileSizeMB = positive(rawSingleMB, 0, 0, 100);
         out.maxFilesPerPart = Math.floor(positive(saved.maxFilesPerPart, 1000, 0, 100000));
         return out;
     }
@@ -323,6 +337,9 @@
         // 旧キー notebookLMConfig からの移行に対応
         const saved = normalizeSettings(State.appSettings.llmExportConfig || State.appSettings.notebookLMConfig || {});
         const maxFilesRaw = saved.maxFilesPerPart;
+        const customExts = typeof saved.sourceExtensions === 'string'
+            ? saved.sourceExtensions.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+            : [];
         return {
             mode: saved.mode || DEFAULT_CONFIG.mode,
             ext: '.md',
@@ -333,9 +350,7 @@
                 : (Number.isFinite(+maxFilesRaw) && +maxFilesRaw > 0 ? Math.floor(+maxFilesRaw) : DEFAULT_CONFIG.maxFilesPerPart),
             maxSingleFileSizeBytes: (saved.maxSingleFileSizeMB === 0) ? 0
                 : (saved.maxSingleFileSizeMB > 0 ? saved.maxSingleFileSizeMB * 1024 * 1024 : DEFAULT_CONFIG.maxSingleFileSizeBytes),
-            sourceExtensions: saved.sourceExtensions
-                ? new Set(saved.sourceExtensions.split(',').map(s => s.trim().toLowerCase()).filter(Boolean))
-                : DEFAULT_CONFIG.sourceExtensions,
+            sourceExtensions: customExts.length ? new Set(customExts) : DEFAULT_CONFIG.sourceExtensions,
             excludePatterns: (typeof saved.excludePatterns === 'string')
                 ? saved.excludePatterns
                 : DEFAULT_CONFIG.excludePatterns,
@@ -348,7 +363,7 @@
     }
 
     function getDefaultExtensionsString() {
-        return [...DEFAULT_CONFIG.sourceExtensions].join(', ');
+        return '';
     }
 
     // 照合用正規化は core の共有ヘルパーを使用する。
@@ -368,7 +383,7 @@
         MAX_OUTPUT_WORDS,
         OUTPUT_WORD_TARGET,
         // テスト用の内部公開（仕様外）
-        _internals: { getExtension: _getExtension, isTargetSourceFile: _isTargetSourceFile, isAllowedDotEntry: _isAllowedDotEntry, detectLanguage: _detectLanguage, fuzzyMatchProject: _fuzzyMatchProject, detectEntryPoints: _detectEntryPoints,
+        _internals: { getExtension: _getExtension, isTargetSourceFile: _isTargetSourceFile, isAllowedDotEntry: _isAllowedDotEntry, isBinaryBuffer: _isBinaryBuffer, detectLanguage: _detectLanguage, fuzzyMatchProject: _fuzzyMatchProject, detectEntryPoints: _detectEntryPoints,
             generateTargetFilesCsv: _generateTargetFilesCsv, generateFolderStructureCsv: _generateFolderStructureCsv, generateVcxprojCsv: _generateVcxprojCsv,
             generateIndexMd: _generateIndexMd, assignParts, buildSubtree: _buildSubtree,
             splitContent: _splitContent, countWords, splitContentByWords: _splitContentByWords, splitContentDualWords: _splitContentDualWords,

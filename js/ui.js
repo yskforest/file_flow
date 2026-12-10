@@ -111,12 +111,12 @@
                     <input type="number" id="llm-max-files-per-part" class="setting-input-sm" value="1000" min="0" max="100000" step="50">
                 </div>
                 <div class="setting-item-block">
-                    <label class="setting-label">Target extensions (comma separated)</label>
-                    <textarea id="llm-extensions" class="setting-textarea" rows="3"></textarea>
+                    <label class="setting-label">Target extensions (optional; empty = all text files, exclude binaries)</label>
+                    <textarea id="llm-extensions" class="setting-textarea" rows="2" placeholder="空欄 = バイナリ拡張子・Nullバイト以外をすべて対象（絞り込む場合のみ .cpp, .h 等を指定）"></textarea>
                 </div>
                 <div class="setting-item-block">
-                    <label class="setting-label">Exclude patterns (space separated, RAG noise reduction)</label>
-                    <textarea id="llm-excludes" class="setting-textarea" rows="2"></textarea>
+                    <label class="setting-label">Exclude patterns (optional, space separated)</label>
+                    <textarea id="llm-excludes" class="setting-textarea" rows="2" placeholder="空欄 = 除外なし（例: **/node_modules/** **/dist/** **/*.min.js）"></textarea>
                 </div>
             </div>`);
         createModal('stats-modal', 'Statistics', '<div id="stats-content"></div>');
@@ -341,7 +341,7 @@
             // 除外対象ファイル一覧を理由別に集計（プレビュー確認専用・エクスポートには含めない）
             const REASON_LABELS = {
                 'exclude-pattern': '除外パターン',
-                'non-target': '対象外拡張子',
+                'non-target': 'バイナリ/対象外拡張子',
                 'single-file-size-limit': 'サイズ上限超過'
             };
             const excludedFiles = [];

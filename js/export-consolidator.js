@@ -6,7 +6,7 @@
     const {
         yamlFrontmatter, generatedMetadata, markdownLink,
         PARTS_MAP_MAX, CHUNK_RESERVED_BYTES, MAX_OUTPUT_WORDS, OUTPUT_WORD_TARGET, OUTPUT_WORD_RESERVE, SINGLE_BLOCK_WORD_BUDGET,
-        countWords, _splitContentDualWords, _buildSubtree, _getExtension, _detectEntryPoints, _detectLanguage
+        countWords, _splitContentDualWords, _buildSubtree, _getExtension, _isBinaryBuffer, _detectEntryPoints, _detectLanguage
     } = FileFlow.exportCommon;
     const SourceConsolidator = {
 
@@ -46,7 +46,11 @@
                         Object.assign(outcome, { status: 'excluded', reason: 'single-file-size-limit' }); continue;
                     }
                     if (Number.isFinite(file.lastModified) && !isNaN(new Date(file.lastModified).getTime())) sourceModifiedAt = new Date(file.lastModified).toISOString();
-                    content = this._decodeToUtf8(new Uint8Array(await file.arrayBuffer()));
+                    const rawBytes = new Uint8Array(await file.arrayBuffer());
+                    if (_isBinaryBuffer(rawBytes)) {
+                        Object.assign(outcome, { status: 'excluded', reason: 'binary-file' }); continue;
+                    }
+                    content = this._decodeToUtf8(rawBytes);
                 } catch (e) {
                     Object.assign(outcome, { status: 'failed', reason: String(e.message || e) }); continue;
                 }
