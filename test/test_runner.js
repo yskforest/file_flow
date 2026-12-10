@@ -809,6 +809,62 @@
         }
     });
 
+    test("llmExport — vcxproj part header scopes to part-local projects without truncating defines/includes", async () => {
+        const { SourceConsolidator } = FileFlow.llmExport;
+        FileFlow.state.currentRootEntries = [];
+        const defsA = Array.from({ length: 20 }, (_, i) => `DEF_A_${i + 1}`);
+        const incsA = Array.from({ length: 15 }, (_, i) => `inc/a_${i + 1}`);
+        const projects = [
+            { name: 'ProjA', path: 'a/ProjA.vcxproj', configurations: ['Release|x64'], defines: defsA, includeDirs: incsA, sourceFiles: ['a.cpp'], headerFiles: [], resourceFiles: [] },
+            { name: 'ProjB', path: 'b/ProjB.vcxproj', configurations: ['Release|x64'], defines: ['DEF_B_1'], includeDirs: ['inc/b_1'], sourceFiles: ['b.cpp'], headerFiles: [], resourceFiles: [] }
+        ];
+        const mk = (rel, proj) => ({
+            entry: { name: rel.split('/').pop(), fullPath: '/root/' + rel, file: (ok) => ok(new Blob(['int x = 1;\n'])) },
+            relativePath: rel, projectName: proj, filter: '', size: 11
+        });
+        const { results } = await SourceConsolidator.consolidate({
+            fileItems: [mk('a/a.cpp', 'ProjA'), mk('b/b.cpp', 'ProjB')],
+            projects, mode: 'vcxproj', ext: '.md',
+            maxPartSize: 1024 * 1024, maxFilesPerPart: 1, maxSingleFileSize: 0, onProgress: null
+        });
+        assert.equal(results.length, 2);
+        const p1 = await results[0].blob.text();
+        const p2 = await results[1].blob.text();
+        assert.ok(p1.includes('### Project: ProjA'));
+        assert.ok(p1.includes('DEF_A_20'), 'defines should not be truncated at 15');
+        assert.ok(p1.includes('inc/a_15'), 'includeDirs should not be truncated at 10');
+        assert.ok(!p1.includes('### Project: ProjB'), 'unrelated project should not appear in part 1');
+        assert.ok(p2.includes('### Project: ProjB'));
+        assert.ok(!p2.includes('### Project: ProjA'), 'unrelated project should not appear in part 2');
+    });
+
+    test("llmExport — large directory table rolls up in codebase.md and shards losslessly to index_dirs_*", async () => {
+        const t = FileFlow.llmExport._internals;
+        FileFlow.state.currentRootEntries = [];
+        const info = [];
+        for (let i = 0; i < 120; i++) {
+            const top = i < 60 ? 'alpha' : 'zeta';
+            info.push({ relativePath: `${top}/sub_${i}/deep_a/deep_b/file_${i}.cpp`, size: 100, extension: '.cpp', isExportTarget: true });
+        }
+        const files = t.generateIndexMd({
+            rootName: 'root', mode: 'folder_structure', ext: '.md',
+            allFilesInfo: info, fileItems: info.map(f => ({ ...f, projectName: '', filter: '' })),
+            results: [{ filename: 'root_src_001_of_001.md' }],
+            partFileList: [[{ path: info[0].relativePath, project: '', filter: '', size: 100 }]],
+            projects: [], maxIndexBytes: 8192
+        });
+        const nav = await files.find(f => f.filename === 'index.md').blob.text();
+        const overview = await files.find(f => f.filename === 'codebase.md').blob.text();
+        const dirShards = files.filter(f => f.filename.startsWith('index_dirs_'));
+        assert.ok(dirShards.length >= 1, 'should emit index_dirs_* shard(s)');
+        assert.ok(overview.includes('`alpha/') && overview.includes('`zeta/'), 'rollup keeps A-Z subsystems');
+        assert.ok(overview.includes('Rolled up to depth'), 'codebase.md notes rollup depth');
+        assert.ok(nav.includes(dirShards[0].filename), 'index.md links to index_dirs_*');
+        const allDirText = (await Promise.all(dirShards.map(f => f.blob.text()))).join('\n');
+        assert.ok(allDirText.includes('alpha/sub_0/deep_a/deep_b/'));
+        assert.ok(allDirText.includes('zeta/sub_119/deep_a/deep_b/'));
+    });
+
     test("llmExport — index shards stay under 500k words with unlimited bytes", async () => {
         const t = FileFlow.llmExport._internals;
         FileFlow.state.currentRootEntries = [];

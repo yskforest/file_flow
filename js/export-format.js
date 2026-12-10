@@ -187,10 +187,71 @@
     //  OKF v0.2 Navigation and Codebase Overview
     // =====================================================================
 
+    function rollupDirStats(sortedDirs, maxDepth) {
+        const rolled = new Map();
+        for (const [dir, s] of sortedDirs) {
+            const key = dir === '.' ? '.' : dir.split('/').slice(0, maxDepth).join('/');
+            if (!rolled.has(key)) rolled.set(key, { files: 0, exported: 0, binary: 0, size: 0 });
+            const t = rolled.get(key);
+            t.files += s.files; t.exported += s.exported; t.binary += s.binary; t.size += s.size;
+        }
+        return [...rolled.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    }
+
+    function buildDirectoryShards({ rootName, fullDirRows, byteLimit, wordLimit, generatedAt, encoder }) {
+        const dirTableHead = ['## Full Directory Structure', '', '| Directory | Files | Exported | Non-Exported | Size |', '|---|---|---|---|---|'].join('\n') + '\n';
+        const makeHead = (num, total) => yamlFrontmatter({
+            type: 'codebase_directory_shard',
+            title: `${rootName} — Directory Structure (${num}/${total})`,
+            description: 'Complete per-directory file counts and sizes.',
+            generated: generatedMetadata(generatedAt),
+            sources: [{ resource: '/codebase.md', title: 'Codebase overview' }],
+            index_of: 'codebase.md', shard_number: num, total_shards: total
+        }) + '\n# Full Directory Structure\n\n> Load ' + markdownLink('index.md', 'index.md') +
+            ' first. See ' + markdownLink('Codebase overview', 'codebase.md') + ' for summary.\n\n';
+        const headBytesEst = encoder.encode(makeHead(1, 999) + dirTableHead).length + 64;
+        const headWordsEst = countWords(dirTableHead) + INDEX_SHARD_HEAD_EST_WORDS;
+        const shards = [];
+        let cur = [], curBytes = headBytesEst, curWords = headWordsEst;
+        for (const row of fullDirRows) {
+            const rb = encoder.encode(row + '\n').length;
+            const rw = countWords(row) + 1;
+            if (cur.length > 0 && (curBytes + rb > byteLimit || curWords + rw > wordLimit)) {
+                shards.push(cur);
+                cur = []; curBytes = headBytesEst; curWords = headWordsEst;
+            }
+            cur.push(row); curBytes += rb; curWords += rw;
+        }
+        if (cur.length) shards.push(cur);
+        let guard = 0;
+        while (guard++ < 1000) {
+            let victim = -1;
+            for (let i = 0; i < shards.length; i++) {
+                const t = makeHead(i + 1, shards.length) + dirTableHead + shards[i].join('\n') + '\n';
+                if ((countWords(t) >= MAX_OUTPUT_WORDS || (byteLimit !== Infinity && encoder.encode(t).length + 3 > byteLimit)) && shards[i].length > 1) {
+                    victim = i; break;
+                }
+            }
+            if (victim === -1) break;
+            const mid = Math.ceil(shards[victim].length / 2);
+            shards.splice(victim, 1, shards[victim].slice(0, mid), shards[victim].slice(mid));
+        }
+        return shards.map((rows, si) => {
+            const num = String(si + 1).padStart(3, '0');
+            const total = String(shards.length).padStart(3, '0');
+            return {
+                filename: `index_dirs_${num}_of_${total}.md`,
+                blob: bomTextBlob(makeHead(si + 1, shards.length) + dirTableHead + rows.join('\n') + '\n', 'text/markdown;charset=utf-8'),
+                isDirShard: true
+            };
+        });
+    }
+
     /**
      * Generate OKF-compliant index file(s) — master table of contents.
      * All-Filesテーブルが上限を超える場合は `codebase.md` + `index_files_*` に分割する。
-     * @returns {Array<{filename: string, blob: Blob}>} index.md, codebase.md, optional catalogue shards
+     * Directory Structure が巨大で `codebase.md` に収まらない場合は上位階層へ集約し、全件を `index_dirs_*` に分割出力する。
+     * @returns {Array<{filename: string, blob: Blob}>} index.md, codebase.md, optional dir/catalogue shards
      */
     function _generateIndexMd({ rootName, mode, ext, allFilesInfo, fileItems, results, partFileList, projects, maxIndexBytes, generatedAt = new Date().toISOString() }) {
         const encoder = new TextEncoder();
@@ -341,30 +402,50 @@
         const tableHead = ['## All Files', '', '| # | Path | Size | Type | Part |', '|---|---|---|---|---|'];
         const tableHeadText = tableHead.join('\n') + '\n';
 
-        // ヘッダ単体で単語数ターゲット超えの場合は Directory Structure 行を間引いて保証する
+        // ヘッダ単体で上限超えの場合は、全ディレクトリを index_dirs_* へ損失なくシャード出力し、
+        // codebase.md 側は上位階層へ集約（A〜Z全サブシステムを保持）する
+        let dirShards = [];
         const headFits = (h) => countWords(h) + countWords(tableHeadText) < wordLimit &&
             (byteLimit === Infinity || encoder.encode(h).length + encoder.encode(tableHeadText).length < byteLimit);
         if (!headFits(headText)) {
             const dirHeaderIdx = lines.findIndex(l => l === '| Directory | Files | Exported | Non-Exported | Size |');
             if (dirHeaderIdx !== -1) {
-                // ディレクトリ行範囲を特定（ヘッダ2行後〜空行まで）
                 let start = dirHeaderIdx + 2;
                 let end = start;
                 while (end < lines.length && lines[end] !== '') end++;
-                const total = end - start;
-                // 先頭から収まる分だけ残す
-                let keep = total;
-                while (keep > 0 && !headFits(lines.slice(0, start).join('\n') + '\n' +
-                    lines.slice(start, start + keep).join('\n') +
-                    `\n... (${total - keep} directories omitted to stay under 500k words)\n` +
-                    lines.slice(end).join('\n') + '\n')) {
-                    keep = Math.floor(keep / 2);
+                const fullDirRows = lines.slice(start, end);
+                dirShards = buildDirectoryShards({ rootName, fullDirRows, byteLimit, wordLimit, generatedAt, encoder });
+                const dirLinkList = dirShards.slice(0, 3).map(d => markdownLink(d.filename, d.filename)).join(', ') +
+                    (dirShards.length > 3 ? ` … (${dirShards.length} files)` : '');
+
+                let replaced = false;
+                for (const depth of [3, 2, 1]) {
+                    const rolled = rollupDirStats(sortedDirs, depth);
+                    const rolledRows = rolled.map(([dir, s]) => `| \`${dir}/\` | ${s.files} | ${s.exported} | ${s.binary} | ${formatBytes(s.size)} |`);
+                    const note = `> Rolled up to depth ≤ ${depth} (${rolled.length.toLocaleString()} of ${sortedDirs.length.toLocaleString()} directories). Full table: ${dirLinkList}`;
+                    const candidate = lines.slice(0, start).join('\n') + '\n' + rolledRows.join('\n') + '\n\n' + note + '\n' + lines.slice(end).join('\n') + '\n';
+                    if (headFits(candidate)) {
+                        lines.splice(start, end - start, ...rolledRows, '', note);
+                        headText = lines.join('\n') + '\n';
+                        replaced = true;
+                        break;
+                    }
                 }
-                const omitted = total - keep;
-                const kept = lines.slice(start, start + keep);
-                if (omitted > 0) kept.push(`... (${omitted} directories omitted to stay under 500k words)`);
-                lines.splice(start, total, ...kept);
-                headText = lines.join('\n') + '\n';
+                if (!replaced) {
+                    const rolled = rollupDirStats(sortedDirs, 1);
+                    const rolledRows = rolled.map(([dir, s]) => `| \`${dir}/\` | ${s.files} | ${s.exported} | ${s.binary} | ${formatBytes(s.size)} |`);
+                    let keep = rolledRows.length;
+                    while (keep > 0 && !headFits(lines.slice(0, start).join('\n') + '\n' +
+                        rolledRows.slice(0, keep).join('\n') +
+                        `\n\n> Full directory table (${sortedDirs.length.toLocaleString()} directories): ${dirLinkList}\n` +
+                        lines.slice(end).join('\n') + '\n')) {
+                        keep = Math.floor(keep / 2);
+                    }
+                    const kept = rolledRows.slice(0, keep);
+                    kept.push('', `> Full directory table (${sortedDirs.length.toLocaleString()} directories): ${dirLinkList}`);
+                    lines.splice(start, end - start, ...kept);
+                    headText = lines.join('\n') + '\n';
+                }
             }
         }
         const headBytes = encoder.encode(headText).length;
@@ -454,6 +535,9 @@
             const totalNum = String(shards.length).padStart(3, '0');
             return { filename: `index_files_${num}_of_${totalNum}.md`, blob: bomTextBlob(shardHead + tableHeadText + rows.join('\n') + '\n', 'text/markdown;charset=utf-8') };
         });
+        if (dirShards.length) {
+            indexFiles.splice(1, 0, ...dirShards);
+        }
         for (const output of indexFiles) {
             if (output.blob.size > byteLimit) throw new Error('Index size limit is too small for headers or a file row: ' + output.filename);
         }
@@ -462,7 +546,9 @@
             '# ' + markdownText(rootName) + ' — Bundle Contents', '',
             '## Overview and file catalogues', '',
             ...indexFiles.map((file, i) => '* ' + markdownLink(file.filename, file.filename) +
-                (i === 0 ? ' - Export scope, directory counts, source-part mapping and per-file inclusion status.' : ' - Continuation of the per-file catalogue.')),
+                (i === 0 ? ' - Export scope, directory counts, source-part mapping and per-file inclusion status.'
+                    : file.isDirShard ? ' - Complete per-directory file counts and sizes.'
+                        : ' - Continuation of the per-file catalogue.')),
             '', '## Source code', '',
             ...results.map(file => '* ' + markdownLink(file.filename, file.filename) + ' - Source excerpts with paths and provenance.'),
             ''

@@ -172,15 +172,21 @@
             lines.push('- **Navigation**: ' + markdownLink('Bundle contents', 'index.md') + ' · ' + markdownLink('Codebase overview and file catalogue', 'codebase.md') + '\n');
 
             if (mode === 'vcxproj' && projects && projects.length > 0) {
-                lines.push(`## Build Units (Visual Studio Projects)`);
-                for (const p of projects) {
-                    lines.push(`### Project: ${p.name}`);
-                    lines.push(`- **Path**: \`${p.path}\``);
-                    if (p.configurations.length) lines.push(`- **Configs**: \`${p.configurations.join(', ')}\``);
-                    if (p.defines.length) lines.push(`- **Defines**: \`${p.defines.slice(0, 15).join('; ')}${p.defines.length > 15 ? '...' : ''}\``);
-                    if (p.includeDirs.length) lines.push(`- **Include Dirs**: \`${p.includeDirs.slice(0, 10).join('; ')}${p.includeDirs.length > 10 ? '...' : ''}\``);
-                    lines.push(`- **File Counts**: Sources (${p.sourceFiles.length}) | Headers (${p.headerFiles.length}) | Resources (${p.resourceFiles.length})`);
-                    lines.push('');
+                const partProjectNames = new Set(currentPartFiles.map(f => f.project).filter(Boolean));
+                const relevantProjects = partProjectNames.size > 0
+                    ? projects.filter(p => partProjectNames.has(p.name))
+                    : [];
+                if (relevantProjects.length > 0) {
+                    lines.push(`## Build Units — Part ${partNum}/${totalParts} (${relevantProjects.length} of ${projects.length} projects)`);
+                    for (const p of relevantProjects) {
+                        lines.push(`### Project: ${p.name}`);
+                        lines.push(`- **Path**: \`${p.path}\``);
+                        if (p.configurations.length) lines.push(`- **Configs**: \`${p.configurations.join(', ')}\``);
+                        if (p.defines.length) lines.push(`- **Defines**: \`${p.defines.join('; ')}\``);
+                        if (p.includeDirs.length) lines.push(`- **Include Dirs**: \`${p.includeDirs.join('; ')}\``);
+                        lines.push(`- **File Counts**: Sources (${p.sourceFiles.length}) | Headers (${p.headerFiles.length}) | Resources (${p.resourceFiles.length})`);
+                        lines.push('');
+                    }
                 }
             }
 
